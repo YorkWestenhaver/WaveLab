@@ -192,3 +192,7 @@ A model with a non-local field, such as gravity, also defines a source and a Fou
 Mathematics is typeset with [SwiftMath](https://github.com/mgriebling/SwiftMath) in Latin Modern Math.
 
 References: J. A. C. Weideman and B. M. Herbst, *Split-step methods for the solution of the nonlinear Schrödinger equation*, SIAM J. Numer. Anal. 23 (1986); H. Yoshida, *Construction of higher order symplectic integrators*, Phys. Lett. A 150 (1990).
+
+## Licence
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
