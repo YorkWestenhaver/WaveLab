@@ -1,0 +1,194 @@
+# WaveLab
+
+A nonlinear wave laboratory for the Mac. It solves Schrödinger-type field equations on the GPU in one to four dimensions and lets you watch, poke and measure them as they run: rogue waves, soliton collisions, collapse, a wave field in an expanding universe, and gravity pulling a quantum fluid into a cosmic web.
+
+Native Swift and Metal. No Python, no web view, one small dependency for typesetting.
+
+![A one-dimensional Akhmediev breather with its space-time waterfall, energy exchange and live spectrum](docs/akhmediev.jpg)
+
+## What it does
+
+- **Three models, one solver.** Cubic NLS, a cosmological NLS (confining cavity or expanding box) and self-gravitating Schrödinger–Poisson, each in every dimension it supports.
+- **Real expansion.** The cosmological models are written in comoving coordinates with a scale factor $a(t)$. Wavelengths stretch, dispersion redshifts and focusing dilutes, and you can watch it in physical or comoving coordinates.
+- **Side by side.** Run two presets next to each other under one clock and compare them directly.
+- **Grid sizes from 256 to 2048 points in 1D, up to 1024² in 2D, 256³ in 3D and 64⁴ in 4D.** The time step follows the grid automatically.
+- **Typeset mathematics.** Every equation in the interface is real LaTeX set in an OpenType math font. Select any term to read what it does and to highlight the curve it controls.
+- **Live instruments.** Energy against time with the conservation error, the dispersion relation with the measured spectrum over it, and the frequencies in the complex plane.
+- **Export.** PNG stills and HEVC video of the stage, with an option that writes one video frame per simulation frame so heavy grids still play back smoothly.
+- **Time runs both ways.** The integrator is symmetric, so you can reverse it and watch a rogue wave un-form.
+
+## The Hubble stretch
+
+![Two expanding boxes side by side: slow expansion on the left grows rogue peaks, fast expansion on the right stretches the wave flat](docs/hubble-compare.jpg)
+
+For a field $\psi$ in a box that expands as $a(t) = e^{Ht}$, write $\chi = a^{d/2}\psi$ in comoving coordinates. Then $\int |\chi|^2$ is conserved and
+
+$$i\,\partial_t\chi + a^{-2}\nabla^2\chi + g\,a^{-d}|\chi|^2\chi = 0 .$$
+
+Two things follow, and the app shows both.
+
+1. The peak modulational growth rate is $gA^2a^{-d}$, so its time integral is finite: at most $gA^2/(dH)$ e-folds of growth are ever available. A ripple of depth $\varepsilon$ needs about $\ln(1/\varepsilon)$ of them. On the left above, $H = 0.12$ leaves 26 e-folds and rogue peaks form; on the right, $H = 2$ leaves 1.6 and the wave is stretched flat before anything can grow.
+2. The unstable band ends at a comoving wavenumber $k_c \propto a^{1-d/2}$. It widens in one dimension, holds in two and closes in three.
+
+## Gravity
+
+![A three-dimensional Schrödinger–Poisson run at 128³: two dense halos joined by a filament](docs/cosmic-web.jpg)
+
+The gravity model is the Schrödinger–Poisson system used for ultralight ("fuzzy") dark matter, static or in a matter-dominated expanding box:
+
+$$i\,\partial_t\chi + \frac{1}{2a^2}\nabla^2\chi - a^{2-d}\,G\,\Phi\,\chi - \frac{c_s^2}{\rho_0 a^{d}}\,(|\chi|^2-\rho_0)\,\chi = 0, \qquad \nabla^2\Phi = 4\pi\,(|\chi|^2-\rho_0).$$
+
+Random initial fluctuations below the Jeans wavenumber collapse into halos and filaments. The Poisson equation is solved in Fourier space once per stage, inside the same GPU pass that applies the kinetic term.
+
+Four dimensions work too. The view is a three-dimensional slice you can slide along the fourth axis.
+
+![Two four-dimensional runs on a 32⁴ lattice, shown as three-dimensional slices](docs/four-dimensions.jpg)
+
+## Build and run
+
+Requires macOS 15 or later on Apple silicon, and the Swift 6 toolchain that ships with Xcode.
+
+```bash
+# Run the test suite: 29 tests on the real GPU
+swift test
+
+# Run from the command line
+swift run -c release WaveLabApp
+
+# Or build an app bundle at build/WaveLab.app
+bash scripts/build_app.sh
+open build/WaveLab.app
+```
+
+Launch arguments pick the starting point:
+
+```bash
+open build/WaveLab.app --args -model jeans_gravity -dimension 3 -grid 128 -preset cosmic_web
+open build/WaveLab.app --args -model cosmo_nls -preset ds_hubble -compare ds_frozen
+```
+
+### Controls
+
+| | |
+|---|---|
+| Space | Play or pause |
+| S | Single step |
+| R | Reset |
+| B | Run time backwards |
+| C | Open or close the second pane |
+| 1 – 4 | Dimension |
+| Click or drag (1D) | Add a pulse to the field |
+| Drag, scroll, right-click (2D – 4D) | Orbit, zoom, add a pulse |
+
+Video goes to `Movies/WaveLab` and stills to `Pictures/WaveLab`.
+
+## How it works
+
+### The integrator
+
+Each model has the form $i\,\partial_t\psi = \omega(-i\nabla)\,\psi + V(|\psi|^2, x, \Phi)\,\psi$. The first term is diagonal in Fourier space and the second in real space, so each can be applied exactly as a phase rotation. One step is a fourth-order Yoshida composition of three Strang steps.
+
+- **Time-dependent coefficients are integrated exactly.** In an expanding box every coefficient is a power of $a(t)$, and each stage uses the closed-form integral of its coefficient over that stage. The step stays symmetric in time and fourth order; both are tested.
+- **The time step follows the grid.** A split step on a uniform background is unstable for lattice modes whose linear phase turns by more than $\pi$ in one stage (Weideman and Herbst, 1986). WaveLab takes the largest step under that bound, which scales as the grid spacing squared and relaxes as an expanding box redshifts the lattice.
+- **Collapse is detected, not hidden.** When a peak narrows to the grid spacing, measured as the share of mass beyond two thirds of the Nyquist wavenumber, the run stops and says so. A finer grid follows the collapse further.
+
+### The transform
+
+The FFT is written for this solver rather than taken from a library.
+
+- **Fused passes.** A linear stage on a rank-$r$ lattice is $2r - 1$ passes over memory instead of $2r + 2$: the last axis is transformed, multiplied by the dispersion phase and transformed back inside threadgroup memory, and the nonlinear phase rides on the first load and the last store.
+- **No tables of wavenumbers or positions.** Every axis is a power of two, so a site's coordinates are shifts and masks of its index and $k^2$ is computed where it is needed.
+- **Exactly invertible in single precision.** A forward pass is decimation in frequency and leaves its axis in bit-reversed order; an inverse pass is decimation in time and undoes it butterfly by butterfly. Every rotation, in the butterflies and in the physics, is three shears. A shear has determinant exactly one whatever its rounded coefficient is, so each rotation preserves phase-space area and rounding adds only unbiased noise. With ordinary (cos, sin) rotations the same code drifted twenty to seventy times more over ten thousand steps.
+- **Initial conditions on the GPU.** Random seeds are built in Fourier space from a power spectrum and transformed back, so they are isotropic and a 256³ field appears at once.
+
+### Step cost
+
+Milliseconds per step, measured on an Apple M5 Max with `swift test --filter PerformanceTests`:
+
+| Lattice | Sites | NLS | Gravity |
+|---|---:|---:|---:|
+| 512 | 512 | 0.021 | 0.038 |
+| 2048 | 2 048 | 0.036 | 0.067 |
+| 256² | 65 536 | 0.064 | 0.124 |
+| 1024² | 1 048 576 | 0.67 | 1.29 |
+| 64³ | 262 144 | 0.17 | 0.32 |
+| 128³ | 2 097 152 | 1.26 | 2.35 |
+| 256³ | 16 777 216 | 13.4 | 26.1 |
+| 16⁴ | 65 536 | 0.096 | 0.18 |
+| 32⁴ | 1 048 576 | 0.64 | 1.24 |
+
+Because the stable step shrinks with the grid spacing squared, doubling the resolution in three dimensions costs about thirty-two times more per unit of simulated time. At display speed a 64³ run uses a few percent of the GPU and 128³ most of it; 256³ reaches a few percent of display speed. The app never stalls on a heavy grid: the simulation runs on its own queue, the display stays at 60 frames per second, and a badge shows the share of display speed the simulation is reaching.
+
+### Layout
+
+```
+Sources/WaveLabCore/          the solver, with no dependencies beyond Metal
+  Lattice.swift               power-of-two periodic lattices of rank 1 to 4
+  ScaleFactor.swift           a(t) laws and their closed-form integrals
+  WaveModel.swift             the protocol a model implements
+  Kernels/Kernels.metal       FFT, diagnostics and seeding, as a template
+  GPUContext.swift            device, queue, per-model kernel cache
+  Simulation.swift            one field on one lattice
+  SimulationRunner.swift      runs a simulation without blocking the caller
+  Models/                     one file per model
+Sources/WaveLabApp/           the SwiftUI and Metal application
+Tests/WaveLabCoreTests/       physics, numerics and typesetting tests
+```
+
+### Adding a model
+
+A model is one Swift type. It describes itself to the interface (equation terms in LaTeX, parameters, presets) and supplies the physics as a few Metal functions, which are compiled into the FFT kernels so they cost no extra pass:
+
+```metal
+// omega(k) times the stage length
+static inline float wl_linear_phase(float k2, constant float* c) {
+    return c[0] * k2;
+}
+
+// phase added in real space: psi <- psi * exp(i * phase)
+static inline float wl_nonlinear(float rho, float r2, float aux, constant float* c) {
+    return c[1] * rho;
+}
+
+static inline float wl_potential_density(float rho, float r2, float aux, constant float* c) {
+    return -0.5f * c[1] * rho * rho;
+}
+```
+
+plus two more for its initial conditions. The matching Swift packs the coefficients, multiplying each by the power of $a(t)$ it scales with:
+
+```swift
+func coefficients(_ p: ParameterValues, dimension: Int, weight: ScaleWeight) -> [Float] {
+    [Float(p["beta"] * weight.one), Float(p["g"] * weight.one)]
+}
+```
+
+A model with a non-local field, such as gravity, also defines a source and a Fourier-space filter and gets the solve for free. Any dispersion $\omega(k)$ and any local or filtered nonlinearity fits; equations that are second order in time do not. Register the type in `ModelRegistry.standard` and it appears in the app with typeset equations, sliders, presets, charts and every view.
+
+## What is tested
+
+`swift test` runs on the GPU and checks, among other things:
+
+- a plane wave's phase against the exact answer in every rank, with unequal axes;
+- energy and mass conservation through a rogue wave, and in three and four dimensions;
+- fourth-order convergence, with and without expansion;
+- time reversibility in an expanding box;
+- the phase of a free wave against $k^2\int a^{-2}\,dt$;
+- a displaced packet in the cavity returning after one period at $\sqrt{2}\,\Omega$;
+- whether a rogue wave forms on either side of the growth budget;
+- the Jeans growth rate against the dispersion relation in one, two and three dimensions;
+- that every preset of every model runs in every dimension it supports;
+- that every formula the interface shows typesets.
+
+## Limits
+
+- Single precision. Energy holds to about $10^{-5}$ of the terms that cancel over ten thousand steps.
+- Periodic boxes with power-of-two extents.
+- Expansion laws with closed-form integrals: static, de Sitter and power law.
+- The interface runs at most two simulations at once.
+
+## Acknowledgements
+
+Mathematics is typeset with [SwiftMath](https://github.com/mgriebling/SwiftMath) in Latin Modern Math.
+
+References: J. A. C. Weideman and B. M. Herbst, *Split-step methods for the solution of the nonlinear Schrödinger equation*, SIAM J. Numer. Anal. 23 (1986); H. Yoshida, *Construction of higher order symplectic integrators*, Phys. Lett. A 150 (1990).
