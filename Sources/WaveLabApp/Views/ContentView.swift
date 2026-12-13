@@ -5,38 +5,45 @@ struct ContentView: View {
     @State private var app = AppModel()
 
     var body: some View {
-        VStack(spacing: 0) {
-            EquationBar(app: app)
-            HStack(spacing: 0) {
-                VStack(spacing: 10) {
-                    ZStack {
-                        StageView(app: app)
-                        HStack(spacing: AppModel.paneGap) {
-                            ForEach(Array(app.sessions.enumerated()), id: \.element.id) { index, session in
-                                PaneOverlay(app: app, session: session, index: index)
+        Group {
+            if app.activePage == .simulation {
+                VStack(spacing: 0) {
+                    EquationBar(app: app)
+                    HStack(spacing: 0) {
+                        VStack(spacing: 10) {
+                            ZStack {
+                                StageView(app: app)
+                                HStack(spacing: AppModel.paneGap) {
+                                    ForEach(Array(app.sessions.enumerated()), id: \.element.id) { index, session in
+                                        PaneOverlay(app: app, session: session, index: index)
+                                    }
+                                }
                             }
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 360, maxHeight: .infinity)
+
+                            DiagnosticsCharts(app: app)
+                                .frame(height: 218)
                         }
+                        .padding(12)
+                        .background(Theme.stage)
+
+                        Sidebar(app: app)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 360, maxHeight: .infinity)
-
-                    DiagnosticsCharts(app: app)
-                        .frame(height: 218)
                 }
-                .padding(12)
-                .background(Theme.stage)
-
-                Sidebar(app: app)
+            } else {
+                NotesView(app: app)
             }
         }
-        .preferredColorScheme(.dark)
         .frame(minWidth: 1180, minHeight: 760)
         .onKeyPress(.space) {
+            guard app.activePage == .simulation else { return .ignored }
             app.isPlaying.toggle()
             return .handled
         }
         .onKeyPress(characters: CharacterSet(charactersIn: "rRsScCbB1234")) { press in
+            guard app.activePage == .simulation else { return .ignored }
             switch press.characters.lowercased() {
             case "r": app.resetAll()
             case "s": app.stepOnce()
@@ -76,7 +83,7 @@ private struct PaneOverlay: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(.ultraThinMaterial.opacity(0.75), in: Capsule())
+                    .background(Color.black.opacity(0.58), in: Capsule())
                     .overlay(Capsule().stroke(focused ? Theme.cyan : Color.white.opacity(0.14), lineWidth: focused ? 1.5 : 1))
 
                     if session.dimension == 1 && app.showThresholds {
@@ -105,7 +112,7 @@ private struct PaneOverlay: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(.ultraThinMaterial.opacity(0.75), in: Capsule())
+                        .background(Color.black.opacity(0.58), in: Capsule())
                         .overlay(Capsule().stroke(isRogue ? Theme.gold.opacity(0.6) : Color.white.opacity(0.14), lineWidth: 1))
                     }
                     if session.isExpanding {
@@ -158,7 +165,7 @@ private struct PaneOverlay: View {
                 .foregroundStyle(Color.white.opacity(0.72))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3.5)
-                .background(Theme.stage.opacity(0.72), in: Capsule())
+                .background(Color.black.opacity(0.62), in: Capsule())
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
             }

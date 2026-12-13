@@ -17,6 +17,7 @@ struct DiagnosticsCharts: View {
 // MARK: - Energy
 
 private struct EnergyPanel: View {
+    @Environment(\.colorScheme) private var colorScheme
     let app: AppModel
     let session: SimulationSession
 
@@ -24,10 +25,11 @@ private struct EnergyPanel: View {
         let d = session.diagnostics
         let conservative = session.model.isConservative(session.parameters)
         let highlight = app.highlight
+        let _ = colorScheme
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("ENERGY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Color.white.opacity(0.75))
+                Text("ENERGY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Theme.inkSecondary)
                 Spacer()
                 if conservative {
                     Badge(text: String(format: "H conserved · drift %.1e", d.relativeHamiltonianDrift), icon: "checkmark.seal.fill", color: Theme.total)
@@ -41,7 +43,7 @@ private struct EnergyPanel: View {
                 legend(#"E_{\mathrm{pot}}"#, value: String(format: "%+.2f", d.potentialEnergy), color: Theme.potential)
                 legend("H", value: String(format: "%+.3f", d.hamiltonian), color: Theme.total)
                 Spacer()
-                legend("M", value: String(format: "%.2f", d.mass), color: Color.white.opacity(0.6))
+                legend("M", value: String(format: "%.2f", d.mass), color: Theme.inkMuted)
             }
 
             Canvas { context, size in
@@ -49,7 +51,7 @@ private struct EnergyPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .panel(highlighted: [.totalHamiltonian, .dispersionKinetic, .nonlinearityPotential, .gravityPotential].contains(highlight) ? Theme.total : nil)
@@ -58,7 +60,7 @@ private struct EnergyPanel: View {
     private func legend(_ latex: String, value: String, color: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 3).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-            MathText(latex, size: 11.5, color: Color.white.opacity(0.8))
+            MathText(latex, size: 11.5, color: Theme.inkSecondary)
             Text(value).font(.system(size: 10.5, weight: .semibold, design: .monospaced)).monospacedDigit().foregroundStyle(color)
         }
     }
@@ -84,10 +86,10 @@ private struct EnergyPanel: View {
         var zero = Path()
         zero.move(to: CGPoint(x: left, y: y(0)))
         zero.addLine(to: CGPoint(x: size.width - right, y: y(0)))
-        context.stroke(zero, with: .color(.white.opacity(0.18)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        context.stroke(zero, with: .color(Theme.hairline), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
 
         for (label, position) in [(String(format: "%+.0f", high), top + 4), ("0", y(0)), (String(format: "%+.0f", low), size.height - bottom - 4)] {
-            context.draw(Text(label).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.white.opacity(0.45)),
+            context.draw(Text(label).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.inkMuted),
                          at: CGPoint(x: left - 5, y: position), anchor: .trailing)
         }
 
@@ -110,6 +112,7 @@ private struct EnergyPanel: View {
 // MARK: - Dispersion and spectrum
 
 private struct SpectrumPanel: View {
+    @Environment(\.colorScheme) private var colorScheme
     let app: AppModel
     let session: SimulationSession
 
@@ -117,10 +120,11 @@ private struct SpectrumPanel: View {
         let d = session.diagnostics
         let model = session.model
         let kc = model.criticalWavenumber(session.parameters, dimension: session.dimension, time: d.time)
+        let _ = colorScheme
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("DISPERSION AND LIVE SPECTRUM").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Color.white.opacity(0.75))
+                Text("DISPERSION AND LIVE SPECTRUM").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Theme.inkSecondary)
                 Spacer()
                 if kc > 0.02 {
                     Badge(text: String(format: "unstable for 0 < k < %.2f", kc), icon: "flame.fill", color: Theme.unstable)
@@ -136,10 +140,10 @@ private struct SpectrumPanel: View {
                 if session.isExpanding {
                     HStack(spacing: 4) {
                         Text("comoving").font(.system(size: 9.5, design: .monospaced))
-                        MathText("k", size: 10.5, color: Color.white.opacity(0.55))
+                        MathText("k", size: 10.5, color: Theme.inkMuted)
                         Text(String(format: "at a = %.2f", d.scaleFactor)).font(.system(size: 9.5, design: .monospaced)).monospacedDigit()
                     }
-                    .foregroundStyle(Color.white.opacity(0.55))
+                    .foregroundStyle(Theme.inkMuted)
                 }
             }
 
@@ -149,7 +153,7 @@ private struct SpectrumPanel: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
 
                 Canvas { context, size in
                     drawFrequencyPlane(context, size: size, time: d.time)
@@ -157,7 +161,7 @@ private struct SpectrumPanel: View {
                 .frame(width: 122)
                 .frame(maxHeight: .infinity)
                 .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.white.opacity(0.08), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -167,7 +171,7 @@ private struct SpectrumPanel: View {
     private func key(_ latex: String, color: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 3).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-            MathText(latex, size: 11, color: Color.white.opacity(0.72))
+            MathText(latex, size: 11, color: Theme.inkSecondary)
         }
     }
 
@@ -203,7 +207,7 @@ private struct SpectrumPanel: View {
         var base = Path()
         base.move(to: CGPoint(x: left, y: floor))
         base.addLine(to: CGPoint(x: size.width - right, y: floor))
-        context.stroke(base, with: .color(.white.opacity(0.20)), lineWidth: 1)
+        context.stroke(base, with: .color(Theme.hairline), lineWidth: 1)
 
         // Square-root compressed so growing sidebands show early.
         let reference = max(d.referenceAmplitude, 0.25)
@@ -231,10 +235,10 @@ private struct SpectrumPanel: View {
         context.stroke(line, with: .color(Theme.unstable), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
 
         for tick in stride(from: 0.0, through: kMax, by: 1.0) {
-            context.draw(Text(String(format: "%.0f", tick)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.white.opacity(0.45)),
+            context.draw(Text(String(format: "%.0f", tick)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.inkMuted),
                          at: CGPoint(x: x(tick), y: size.height - 6), anchor: .center)
         }
-        context.draw(math: "k", size: 10, color: Color.white.opacity(0.6), at: CGPoint(x: size.width - 6, y: size.height - 7), anchor: .trailing)
+        context.draw(math: "k", size: 10, color: Theme.inkMuted, at: CGPoint(x: size.width - 6, y: size.height - 7), anchor: .trailing)
     }
 
     /// Frequencies ±ω(k) in the complex plane. Stable modes sit on the real
@@ -249,7 +253,7 @@ private struct SpectrumPanel: View {
         axes.addLine(to: CGPoint(x: size.width - 8, y: centre.y))
         axes.move(to: CGPoint(x: centre.x, y: 16))
         axes.addLine(to: CGPoint(x: centre.x, y: size.height - 10))
-        context.stroke(axes, with: .color(.white.opacity(0.22)), lineWidth: 1)
+        context.stroke(axes, with: .color(Theme.hairline), lineWidth: 1)
         context.draw(math: #"\mathrm{Im}\,\omega"#, size: 9.5, color: Theme.unstable, at: CGPoint(x: centre.x, y: 8))
         context.draw(math: #"\mathrm{Re}\,\omega"#, size: 9.5, color: Theme.cyan, at: CGPoint(x: size.width - 5, y: centre.y - 9), anchor: .trailing)
 

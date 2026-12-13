@@ -1,26 +1,45 @@
+import AppKit
 import SwiftUI
 import WaveLabCore
 
 enum Theme {
-    static let stage = Color(red: 0.022, green: 0.042, blue: 0.084)
-    static let bar = Color(red: 0.035, green: 0.065, blue: 0.125)
-    static let sidebar = Color(red: 0.033, green: 0.060, blue: 0.115)
-    static let panel = Color(red: 0.043, green: 0.078, blue: 0.148)
-    static let well = Color(red: 0.024, green: 0.046, blue: 0.090)
+    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
 
-    static let kinetic = Color(red: 0.24, green: 0.88, blue: 1.0)
-    static let potential = Color(red: 1.0, green: 0.50, blue: 0.34)
-    static let total = Color(red: 0.30, green: 0.96, blue: 0.65)
-    static let unstable = Color(red: 1.0, green: 0.42, blue: 0.52)
-    static let expansion = Color(red: 0.68, green: 0.54, blue: 1.0)
-    static let gold = Color(red: 1.0, green: 0.80, blue: 0.36)
-    static let cyan = Color(red: 0.36, green: 0.84, blue: 1.0)
-    static let orange = Color(red: 1.0, green: 0.58, blue: 0.32)
+    private static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: r, green: g, blue: b, alpha: a)
+    }
+
+    static let stage = adaptive(light: rgb(0.945, 0.957, 0.978), dark: rgb(0.022, 0.042, 0.084))
+    static let bar = adaptive(light: rgb(1.000, 1.000, 1.000), dark: rgb(0.035, 0.065, 0.125))
+    static let sidebar = adaptive(light: rgb(0.918, 0.935, 0.962), dark: rgb(0.033, 0.060, 0.115))
+    static let panel = adaptive(light: rgb(1.000, 1.000, 1.000), dark: rgb(0.043, 0.078, 0.148))
+    static let well = adaptive(light: rgb(0.955, 0.966, 0.985), dark: rgb(0.024, 0.046, 0.090))
+
+    static let ink = adaptive(light: rgb(0.075, 0.098, 0.145), dark: rgb(1.0, 1.0, 1.0))
+    static let inkSecondary = adaptive(light: rgb(0.075, 0.098, 0.145, 0.74), dark: rgb(1.0, 1.0, 1.0, 0.78))
+    static let inkMuted = adaptive(light: rgb(0.075, 0.098, 0.145, 0.52), dark: rgb(1.0, 1.0, 1.0, 0.52))
+    static let hairline = adaptive(light: rgb(0.06, 0.09, 0.16, 0.12), dark: rgb(1.0, 1.0, 1.0, 0.11))
+    static let subtleFill = adaptive(light: rgb(0.06, 0.09, 0.16, 0.05), dark: rgb(1.0, 1.0, 1.0, 0.05))
+
+    static let kinetic = adaptive(light: rgb(0.00, 0.48, 0.72), dark: rgb(0.24, 0.88, 1.0))
+    static let potential = adaptive(light: rgb(0.82, 0.28, 0.14), dark: rgb(1.0, 0.50, 0.34))
+    static let total = adaptive(light: rgb(0.04, 0.56, 0.34), dark: rgb(0.30, 0.96, 0.65))
+    static let unstable = adaptive(light: rgb(0.82, 0.16, 0.28), dark: rgb(1.0, 0.42, 0.52))
+    static let expansion = adaptive(light: rgb(0.42, 0.24, 0.78), dark: rgb(0.68, 0.54, 1.0))
+    static let gold = adaptive(light: rgb(0.72, 0.46, 0.02), dark: rgb(1.0, 0.80, 0.36))
+    static let cyan = adaptive(light: rgb(0.02, 0.47, 0.74), dark: rgb(0.36, 0.84, 1.0))
+    static let orange = adaptive(light: rgb(0.80, 0.34, 0.04), dark: rgb(1.0, 0.58, 0.32))
+    static let measurePink = adaptive(light: rgb(0.74, 0.18, 0.54), dark: rgb(0.96, 0.56, 0.84))
+    static let operationSlate = adaptive(light: rgb(0.24, 0.38, 0.60), dark: rgb(0.72, 0.82, 0.96))
 
     static func accent(_ target: HighlightTarget) -> Color {
         switch target {
-        case .none: return Color(red: 0.55, green: 0.85, blue: 1.0)
-        case .timeEvolution: return Color(red: 0.76, green: 0.68, blue: 1.0)
+        case .none: return Theme.cyan
+        case .timeEvolution: return Theme.expansion
         case .dispersionKinetic: return kinetic
         case .nonlinearityPotential: return orange
         case .totalHamiltonian: return total
@@ -44,7 +63,7 @@ enum Theme {
 struct Badge: View {
     let text: String
     var icon: String?
-    var color: Color = .white
+    var color: Color = Theme.ink
 
     var body: some View {
         HStack(spacing: 4) {
@@ -66,7 +85,7 @@ struct SectionHeader: View {
     var body: some View {
         Text(text)
             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-            .foregroundStyle(Color.white.opacity(0.48))
+            .foregroundStyle(Theme.inkMuted)
             .padding(.top, 2)
     }
 }
@@ -81,9 +100,9 @@ struct TileStyle: ViewModifier {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .padding(.horizontal, 5)
-            .foregroundStyle(active ? .white : Color.white.opacity(0.72))
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? color.opacity(0.36) : Color.white.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(active ? color : Color.white.opacity(0.10), lineWidth: active ? 1.4 : 1))
+            .foregroundStyle(active ? Theme.ink : Theme.inkSecondary)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(active ? color.opacity(0.24) : Theme.subtleFill))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(active ? color : Theme.hairline, lineWidth: active ? 1.4 : 1))
             .contentShape(Rectangle())
     }
 }
@@ -94,7 +113,7 @@ extension View {
     func panel(highlighted: Color? = nil) -> some View {
         padding(10)
             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(highlighted?.opacity(0.5) ?? Color.white.opacity(0.11), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(highlighted?.opacity(0.5) ?? Theme.hairline, lineWidth: 1))
     }
 }
 

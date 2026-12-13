@@ -2,6 +2,21 @@ import Foundation
 import Observation
 import WaveLabCore
 
+/// Top-level pages inside WaveLab.
+enum AppPage: String, CaseIterable, Identifiable {
+    case simulation = "Simulation"
+    case notes = "Notes"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .simulation: return "waveform.path.ecg"
+        case .notes: return "function"
+        }
+    }
+}
+
 /// Application state: the sessions on stage, the shared transport, the view
 /// options and the recorder.
 @MainActor
@@ -10,9 +25,12 @@ final class AppModel {
     let context: GPUContext
     let registry = ModelRegistry.standard
     let recorder = FrameRecorder()
+    let notesSettings = NotesSettings()
 
     private(set) var sessions: [SimulationSession]
     var focusedIndex = 0
+    var activePage: AppPage = .simulation
+    private var wasPlayingBeforeNotes = false
 
     // Transport, shared by every session on stage.
     var isPlaying = true
@@ -101,6 +119,17 @@ final class AppModel {
         sessions = [first, second]
         first.reset()
         focusedIndex = 1
+    }
+
+    func select(page: AppPage) {
+        guard page != activePage else { return }
+        if page == .notes {
+            wasPlayingBeforeNotes = isPlaying
+            isPlaying = false
+        } else if wasPlayingBeforeNotes {
+            isPlaying = true
+        }
+        activePage = page
     }
 
     func select(model id: String) {

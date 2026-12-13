@@ -23,7 +23,7 @@ struct Sidebar: View {
         }
         .frame(width: 320)
         .background(Theme.sidebar)
-        .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1) }
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.hairline).frame(width: 1) }
     }
 
     // MARK: - Lattice
@@ -61,11 +61,11 @@ struct Sidebar: View {
             }
             HStack(spacing: 4) {
                 Text("Stable step")
-                MathText(#"\Delta t"#, size: 10.5, color: Color.white.opacity(0.6))
+                MathText(#"\Delta t"#, size: 10.5, color: Theme.inkMuted)
                 Text(String(format: "= %.2e, set by the grid spacing squared.", session.stableTimeStep))
             }
             .font(.system(size: 10))
-            .foregroundStyle(Color.white.opacity(0.5))
+            .foregroundStyle(Theme.inkMuted)
 
             if session.dimension == 4 {
                 VStack(alignment: .leading, spacing: 4) {
@@ -73,7 +73,7 @@ struct Sidebar: View {
                         Text("Slice along the fourth axis").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.expansion)
                         Spacer()
                         HStack(spacing: 4) {
-                            MathText("w", size: 11, color: .white)
+                            MathText("w", size: 11, color: Theme.ink)
                             Text(String(format: "= %+.2f L", session.wSlice - 0.5))
                                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                 .monospacedDigit()
@@ -131,11 +131,12 @@ struct Sidebar: View {
             }
 
             HStack(spacing: 8) {
-                Text("Speed").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.72))
+                Text("Speed").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.inkSecondary)
                 Slider(value: $app.speed, in: 0.25...4, step: 0.25).tint(Theme.cyan)
                 Text(String(format: "%.2f×", app.speed))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 40, alignment: .trailing)
             }
 
@@ -151,13 +152,13 @@ struct Sidebar: View {
         }
     }
 
-    private func iconButton(_ symbol: String, help: String, active: Bool = false, color: Color = .white, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ symbol: String, help: String, active: Bool = false, color: Color = Theme.ink, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .frame(width: 34, height: 29)
-                .background((active ? color.opacity(0.45) : Color.white.opacity(0.08)), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? color : .clear, lineWidth: 1.2))
+                .background((active ? color.opacity(0.28) : Theme.subtleFill), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(active ? color : Theme.hairline, lineWidth: active ? 1.2 : 1))
                 .foregroundStyle(color)
         }
         .buttonStyle(.plain)
@@ -184,7 +185,7 @@ struct Sidebar: View {
             if let preset = session.preset {
                 Text(preset.summary)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(Color.white.opacity(0.62))
+                    .foregroundStyle(Theme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let note = session.model.note(session.parameters, dimension: session.dimension, time: session.diagnostics.time) {
@@ -209,7 +210,7 @@ struct Sidebar: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 MathText(parameter.latex, size: 13, color: Theme.cyan)
-                Text(parameter.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color.white.opacity(0.84)).lineLimit(1)
+                Text(parameter.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(Theme.inkSecondary).lineLimit(1)
                 Spacer()
                 if let badge = badge(parameter, value: value, session: session) {
                     Text(badge.text)
@@ -222,6 +223,7 @@ struct Sidebar: View {
                 Text(String(format: parameter.format, value))
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
             }
             Slider(value: Binding(get: { value }, set: { session.set(parameter: parameter, to: $0) }), in: parameter.range, step: parameter.step)
                 .tint(tint)
@@ -229,8 +231,8 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .background(Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.07), lineWidth: 1))
+        .background(Theme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.hairline, lineWidth: 1))
     }
 
     private func badge(_ parameter: ParameterDescriptor, value: Double, session: SimulationSession) -> (text: String, color: Color)? {
@@ -238,12 +240,12 @@ struct Sidebar: View {
         case .focusing:
             if value > 0.04 { return ("FOCUSING", Theme.orange) }
             if value < -0.04 { return ("DEFOCUSING", Theme.cyan) }
-            return ("LINEAR", Color.white.opacity(0.6))
+            return ("LINEAR", Theme.inkMuted)
         case .seedWavenumber:
             let unstable = session.model.dispersion(k: value, session.parameters, dimension: session.dimension, time: 0).isUnstable
             return unstable ? ("GROWS", Theme.unstable) : ("STABLE", Theme.total)
         case .expansion:
-            return value > 0 ? ("EXPANDING", Theme.expansion) : ("STATIC", Color.white.opacity(0.6))
+            return value > 0 ? ("EXPANDING", Theme.expansion) : ("STATIC", Theme.inkMuted)
         case .neutral, .collapse, .confinement:
             return nil
         }
@@ -296,7 +298,7 @@ struct Sidebar: View {
                 .help("Keeps playback smooth for grids too heavy to run at display speed.")
             if let status = recorder.status {
                 HStack(spacing: 6) {
-                    Text(status).font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.62)).lineLimit(2)
+                    Text(status).font(.system(size: 10)).foregroundStyle(Theme.inkMuted).lineLimit(2)
                     Spacer(minLength: 0)
                     if let url = recorder.lastOutput, !recorder.isRecording {
                         Button("Show") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -310,7 +312,7 @@ struct Sidebar: View {
 
     private func toggle(_ label: String, isOn: Binding<Bool>, tint: Color) -> some View {
         Toggle(isOn: isOn) {
-            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.84))
+            Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.inkSecondary)
         }
         .toggleStyle(.switch)
         .controlSize(.mini)
