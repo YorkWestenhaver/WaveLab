@@ -1,38 +1,19 @@
 import Foundation
 import Metal
 
-/// Matches `OceanParams` in Kernels/Water/Ocean.metal.
-private struct OceanUniforms {
-    var gravity: Float
-    var depth: Float
-    var chop: Float
-    var phaseTime: Float = 0
-    var windDirection: SIMD2<Float>
-    var windSpeed: Float
-    var spread: Float
-    var gamma: Float
-    var spreadNorm: Float
-    var seed: UInt32 = 1
-    var invBinWidth: Float
-    var packet = SIMD4<Float>(repeating: 0)
-    var carrier = SIMD2<Float>(repeating: 0)
-    var pad = SIMD2<Float>(repeating: 0)
-}
-
 /// The state and GPU passes of `LinearOceanMethod`.
 ///
 /// Cost per frame, whatever the time step: one pass to advance, one to build
 /// the displacement spectrum, two inverse transforms of rank passes each, one
 /// to pack the picture and one over the rows for the spectrum. O(N log N).
 final class LinearOceanSolver: WaterSolver {
-    private static let bins = 48
+    private static let bins = OceanSeeding.bins
     private static let columns = bins + 1
     private static let rowsPerChunk = 256
 
     private let context: GPUContext
     private let fft: FFTKernels
-    private let seedWind: MTLComputePipelineState
-    private let addPacket: MTLComputePipelineState
+    private let seeding: OceanSeeding
     private let advance: MTLComputePipelineState
     private let displacementSpectrum: MTLComputePipelineState
     private let pack: MTLComputePipelineState
@@ -57,10 +38,9 @@ final class LinearOceanSolver: WaterSolver {
 
     init(context: GPUContext) throws {
         self.context = context
-        let library = try context.library(client: try context.source(named: "Water/Ocean"))
+        let library = try OceanSeeding.library(context: context, kernelFile: "Water/Ocean")
         fft = try context.fftKernels(in: library)
-        seedWind = try context.pipeline("ocean_seed_wind", in: library)
-        addPacket = try context.pipeline("ocean_add_packet", in: library)
+        seeding = try OceanSeeding(context: context, library: library)
         advance = try context.pipeline("ocean_advance", in: library)
         displacementSpectrum = try context.pipeline("ocean_displacement_spectrum", in: library)
         pack = try context.pipeline("ocean_pack", in: library)
@@ -79,29 +59,10 @@ final class LinearOceanSolver: WaterSolver {
     func configure(parameters newParameters: ParameterValues, shape: LatticeShape, scenario: WaterScenario) throws {
         parameters = newParameters
         if plan?.shape != shape { allocate(shape) }
-        let patch = Double(shape.lengths[0])
-        let nyquist = Double.pi / Double(shape.dx(axis: 0))
+        guard let plan else { return }
         let commands = context.queue.makeCommandBuffer()!
         let encoder = commands.makeComputeCommandEncoder()!
-
-        switch scenario {
-        case .randomSea, .swell:
-            spectrumMaxK = min(nyquist, 8 * LinearOceanMethod.peakWavenumber(wind: parameters["wind"]))
-            encodeSites(encoder, seedWind, uniforms())
-        default:
-            memset(amplitude.contents(), 0, amplitude.length)
-            var u = uniforms()
-            if scenario == .waveGroup {
-                let k = LinearOceanMethod.groupWavenumber(patch: patch)
-                u.carrier = Float(k) * u.windDirection
-                u.packet = SIMD4(-0.28 * Float(patch) * u.windDirection.x, -0.28 * Float(patch) * u.windDirection.y, Float(patch / 9), Float(0.14 / k))
-                spectrumMaxK = min(nyquist, 2 * k)
-            } else {
-                u.packet = SIMD4(0, 0, Float(0.03 * patch), Float(0.008 * patch))
-                spectrumMaxK = min(nyquist, 5 / (0.03 * patch))
-            }
-            encodeSites(encoder, addPacket, u)
-        }
+        spectrumMaxK = seeding.encodeStart(scenario, parameters: parameters, plan: plan, amplitude: amplitude, encoder: encoder)
         encoder.endEncoding()
         commands.commit()
         needsReference = true
@@ -130,42 +91,23 @@ final class LinearOceanSolver: WaterSolver {
     }
 
     private func uniforms(phaseTime: Double = 0) -> OceanUniforms {
-        let angle = parameters["direction"] * Double.pi / 180
-        return OceanUniforms(
-            gravity: Float(LinearOceanMethod.gravity),
-            depth: Float(parameters["depth"]),
-            chop: Float(parameters["chop"]),
-            phaseTime: Float(phaseTime),
-            windDirection: SIMD2(Float(cos(angle)), Float(sin(angle))),
-            windSpeed: Float(parameters["wind"]),
-            spread: Float(parameters["spread"]),
-            gamma: Float(parameters["gamma"]),
-            spreadNorm: Float(LinearOceanMethod.spreadingNorm(parameters["spread"])),
-            invBinWidth: Float(Double(Self.bins) / spectrumMaxK)
-        )
+        var u = OceanUniforms(parameters)
+        u.chop = Float(parameters["chop"])
+        u.phaseTime = Float(phaseTime)
+        u.invBinWidth = Float(Double(Self.bins) / spectrumMaxK)
+        return u
     }
 
     // MARK: - Encoding
 
     private func encodeSites(_ encoder: MTLComputeCommandEncoder, _ pipeline: MTLComputePipelineState, _ uniforms: OceanUniforms, second: MTLBuffer? = nil) {
         guard let plan else { return }
-        var uniforms = uniforms
-        encoder.setComputePipelineState(pipeline)
-        encoder.setBuffer(amplitude, offset: 0, index: 0)
-        if let second { encoder.setBuffer(second, offset: 0, index: 1) }
-        encoder.setBuffer(plan.lattice, offset: 0, index: 3)
-        encoder.setBytes(&uniforms, length: MemoryLayout<OceanUniforms>.stride, index: 4)
-        encoder.dispatchThreads(MTLSize(width: plan.shape.totalCount, height: 1, depth: 1),
-                                threadsPerThreadgroup: MTLSize(width: min(256, pipeline.maxTotalThreadsPerThreadgroup), height: 1, depth: 1))
+        OceanSeeding.encode(encoder, pipeline, amplitude: amplitude, second: second, plan: plan, uniforms: uniforms)
     }
 
     func encodeDisturbance(_ disturbance: WaterDisturbance, commands: MTLCommandBuffer) {
         guard let plan, let encoder = commands.makeComputeCommandEncoder() else { return }
-        var u = uniforms()
-        let patch = plan.shape.lengths[0]
-        u.packet = SIMD4(disturbance.position.x, disturbance.position.y, max(disturbance.radius, 2 * plan.shape.dx(axis: 0)),
-                         disturbance.strength * 0.004 * patch)
-        encodeSites(encoder, addPacket, u)
+        seeding.encodeBump(disturbance, minimumRadius: 2 * plan.shape.dx(axis: 0), parameters: parameters, plan: plan, amplitude: amplitude, encoder: encoder)
         encoder.endEncoding()
     }
 

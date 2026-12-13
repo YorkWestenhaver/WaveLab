@@ -21,6 +21,8 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
     case vortexPair
     case jet
     case turbulence
+    case stokesWave
+    case benjaminFeir
 
     public init?(id: String) {
         guard let match = Self.allCases.first(where: { $0.id == id }) else { return nil }
@@ -43,6 +45,8 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .vortexPair: return "vortex_pair"
         case .jet: return "jet"
         case .turbulence: return "turbulence"
+        case .stokesWave: return "stokes_wave"
+        case .benjaminFeir: return "benjamin_feir"
         }
     }
 
@@ -62,6 +66,8 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .vortexPair: return "Colliding Vortex Pairs"
         case .jet: return "Jet"
         case .turbulence: return "Decaying Turbulence"
+        case .stokesWave: return "Stokes Wave"
+        case .benjaminFeir: return "Benjamin–Feir Rogue"
         }
     }
 
@@ -81,6 +87,8 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .vortexPair: return "Two pairs of counter-rotating vortices sent at each other in a periodic box."
         case .jet: return "A fast stream through still water. Its edges are unstable and roll up into vortices."
         case .turbulence: return "Many small eddies set spinning at random and left alone in a periodic box."
+        case .stokesWave: return "A steep regular wave: sharp crests, flat troughs. It keeps its shape and outruns a small wave of the same length."
+        case .benjaminFeir: return "A regular wave train with a faint ripple in its height. The ripple feeds on the train and gathers it into a rogue wave. The Akhmediev Breather preset on the Simulation page shows the envelope of the same event."
         }
     }
 
