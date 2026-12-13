@@ -136,6 +136,12 @@ public struct WaterView: Hashable, Sendable {
     /// site, x fastest: (elevation, horizontal displacement x, displacement
     /// y, foam in 0...1). `scalars` are (length x, length y, a height that
     /// counts as large for this state, still-water depth), in metres.
+    ///
+    /// `buffers[1]` is optional: one float per site, the elevation of the
+    /// bed, measured from the same level as the surface. With it the field
+    /// ends at the box's walls and does not wrap, sites are cell centres, the
+    /// elevation of a dry site is the bed's, and the depth in `scalars` is
+    /// the deepest the bed lies below the still-water level.
     public static let surface = WaterView(key: "surface")
 }
 
@@ -270,7 +276,7 @@ public struct WaterRegistry: Sendable {
         self.methods = methods
     }
 
-    public static let standard = WaterRegistry(methods: [LinearOceanMethod()])
+    public static let standard = WaterRegistry(methods: [LinearOceanMethod(), ShallowWaterMethod()])
 
     public func method(id: String) -> (any WaterMethod)? { methods.first { $0.id == id } }
 }

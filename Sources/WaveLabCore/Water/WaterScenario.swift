@@ -14,6 +14,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
     case damBreak
     case beach
     case cylinder
+    case island
+    case tsunami
+    case bore
 
     public init?(id: String) {
         guard let match = Self.allCases.first(where: { $0.id == id }) else { return nil }
@@ -29,6 +32,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .damBreak: return "dam_break"
         case .beach: return "beach"
         case .cylinder: return "cylinder"
+        case .island: return "island"
+        case .tsunami: return "tsunami"
+        case .bore: return "bore"
         }
     }
 
@@ -41,6 +47,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .damBreak: return "Dam Break"
         case .beach: return "Waves onto a Beach"
         case .cylinder: return "Flow past a Cylinder"
+        case .island: return "Wave past an Island"
+        case .tsunami: return "Tsunami onto a Coast"
+        case .bore: return "Bore through a Gap"
         }
     }
 
@@ -53,6 +62,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .damBreak: return "A column of water held behind a wall, released at once onto a dry or shallow floor."
         case .beach: return "A wave train running up a sloping bed until it steepens."
         case .cylinder: return "A steady stream meeting a round obstacle and shedding vortices behind it."
+        case .island: return "A single wave meeting a round island. It bends around both sides, runs up the shore and meets itself behind."
+        case .tsunami: return "A long, low wave from deep water. It slows and grows over the shelf, steepens into a bore and floods a bay."
+        case .bore: return "Water held behind a wall with one opening, released at once. A bore fans out from the gap."
         }
     }
 
