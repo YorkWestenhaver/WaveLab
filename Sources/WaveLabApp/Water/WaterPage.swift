@@ -96,7 +96,7 @@ private struct WaterPaneOverlay: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.unstable, lineWidth: 1.2))
                 .padding(14)
             } else {
-                Text("drag to turn · scroll to zoom · right-click to drop")
+                Text(session.viewHandler?.pointerHint ?? "")
                     .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Color.white.opacity(0.62))
                     .padding(.horizontal, 8)

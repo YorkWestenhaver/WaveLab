@@ -57,7 +57,7 @@ final class AppModel {
     init() {
         // Launch arguments choose the starting point, e.g.
         //   -model jeans_gravity -dimension 3 -grid 128 -preset cosmic_web -compare expanding_web
-        //   -page water -method linear_ocean -scenario drop -grid 512 -compare wave_group
+        //   -page water -method linear_ocean -scenario drop -grid 512 -compare wave_group -data YES
         let arguments = UserDefaults.standard
         func number(_ key: String) -> Int? { arguments.integer(forKey: key) > 0 ? arguments.integer(forKey: key) : nil }
         let page = arguments.string(forKey: "page").flatMap { name in AppPage.allCases.first { $0.rawValue.lowercased() == name.lowercased() } } ?? .simulation
@@ -74,6 +74,7 @@ final class AppModel {
         } catch {
             fatalError("WaveLab needs a Metal GPU: \(error.localizedDescription)")
         }
+        waterDataView = arguments.bool(forKey: "data")
         selectedToken = waves.focused.model.equation.first
         waterToken = water.focused.method.equation.first
         connectWaves()

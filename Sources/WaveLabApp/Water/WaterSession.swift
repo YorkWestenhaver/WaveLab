@@ -29,6 +29,8 @@ final class WaterSession: Identifiable, StageSession {
     /// when the state is too heavy to keep up with the display.
     private(set) var pace = 1.0
     private(set) var resetCount = 0
+    /// How the latest picture is to be drawn. Nil until the first frame arrives.
+    private(set) var view: WaterView?
 
     var camera = OrbitCamera()
 
@@ -64,7 +66,7 @@ final class WaterSession: Identifiable, StageSession {
     var preset: ModelPreset? { method.preset(id: scenario.id) }
 
     /// How the current picture is drawn and handled. Nil until the first frame arrives.
-    var viewHandler: WaterViewHandler? { renderState.flatMap { waterViews[$0.picture.view] } }
+    var viewHandler: WaterViewHandler? { view.flatMap { waterViews[$0] } }
     var viewKey: String { "water.\(method.id).\(dimension).\(renderState?.picture.view.key ?? "")" }
     var orbitsOnDrag: Bool { viewHandler?.orbitsOnDrag ?? true }
     var resolutionLabel: String {
@@ -153,6 +155,7 @@ final class WaterSession: Identifiable, StageSession {
         guard frame.generation == generation else { return }
         diagnostics = frame.diagnostics
         renderState = frame.renderState
+        if view != frame.renderState.picture.view { view = frame.renderState.picture.view }
         if frame.advanced, lastRequest != 0 {
             pace += 0.2 * (min(1, abs(frame.timeAdvanced / lastRequest)) - pace)
         }

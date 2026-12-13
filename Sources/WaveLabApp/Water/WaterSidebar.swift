@@ -20,7 +20,7 @@ struct WaterSidebar: View {
                 session.apply(preset: $0)
             }
             ParameterSection(parameters: session.method.parameters, value: { session.parameters[$0.id] }, set: { session.set(parameter: $0, to: $1) })
-            viewSection
+            viewSection(session)
             ExportSection(recorder: app.recorder)
         }
     }
@@ -71,20 +71,26 @@ struct WaterSidebar: View {
         }
     }
 
-    private var viewSection: some View {
+    private func viewSection(_ session: WaterSession) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             SectionHeader("VIEW")
-            SidebarToggle(label: "Colour by height", isOn: $app.waterDataView, tint: Theme.orange)
-            HStack(spacing: 8) {
-                Text("Vertical scale").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.inkSecondary)
-                Slider(value: $app.waterVerticalScale, in: 1...6, step: 0.5).tint(Theme.cyan)
-                Text(String(format: "%.1f×", app.waterVerticalScale))
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 34, alignment: .trailing)
+            SidebarToggle(label: session.viewHandler?.dataViewLabel ?? "Colour by height", isOn: $app.waterDataView, tint: Theme.orange)
+            if session.viewHandler?.hasVerticalScale ?? true {
+                verticalScale
             }
-            .help("Heights are drawn this many times taller than lengths. 1 is true to scale.")
         }
+    }
+
+    private var verticalScale: some View {
+        HStack(spacing: 8) {
+            Text("Vertical scale").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.inkSecondary)
+            Slider(value: $app.waterVerticalScale, in: 1...6, step: 0.5).tint(Theme.cyan)
+            Text(String(format: "%.1f×", app.waterVerticalScale))
+                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(Theme.ink)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .help("Heights are drawn this many times taller than lengths. 1 is true to scale.")
     }
 }

@@ -133,10 +133,12 @@ private struct WaterSpectrumPanel: View {
         let d = session.diagnostics
         let method = session.method
         let peak = peakWavenumber(d)
+        // A method with no waves has no dispersion relation to draw.
+        let hasDispersion = method.frequency(k: 1, session.parameters) != nil
         let _ = colorScheme
 
         VStack(alignment: .leading, spacing: 6) {
-            ChartHeader(title: "SPECTRUM AND DISPERSION") {
+            ChartHeader(title: hasDispersion ? "SPECTRUM AND DISPERSION" : "SPECTRUM") {
                 if let peak, let omega = method.frequency(k: peak, session.parameters), omega > 0 {
                     Badge(text: String(format: "peak: λ %.0f m · T %.1f s · c %.1f m/s", 2 * Double.pi / peak, 2 * Double.pi / omega, omega / peak),
                           icon: "waveform", color: Theme.cyan)
@@ -149,7 +151,7 @@ private struct WaterSpectrumPanel: View {
                     ChartLegend(latex: #"\sqrt{2\,S(k)\,\Delta k}"#, color: Theme.unstable)
                 }
                 Spacer()
-                ChartLegend(latex: #"\omega(k)"#, color: Theme.gold)
+                if hasDispersion { ChartLegend(latex: #"\omega(k)"#, color: Theme.gold) }
             }
 
             HStack(spacing: 8) {
@@ -159,12 +161,14 @@ private struct WaterSpectrumPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .chartWell()
 
-                Canvas { context, size in
-                    drawDispersion(context, size: size, d: d, peak: peak)
+                if hasDispersion {
+                    Canvas { context, size in
+                        drawDispersion(context, size: size, d: d, peak: peak)
+                    }
+                    .frame(width: 150)
+                    .frame(maxHeight: .infinity)
+                    .chartWell()
                 }
-                .frame(width: 150)
-                .frame(maxHeight: .infinity)
-                .chartWell()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
