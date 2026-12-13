@@ -59,11 +59,15 @@ public struct WaterProfile: Sendable {
         public let values: [Float]
         /// Picks the colour: `.total` for what is measured, `.other` for a reference.
         public let role: DiagnosticSeries.Role
+        /// True for a curve the measured ones are judged against, such as an
+        /// exact solution. It is drawn dashed, over the others.
+        public let isReference: Bool
 
-        public init(latex: String, values: [Float], role: DiagnosticSeries.Role = .total) {
+        public init(latex: String, values: [Float], role: DiagnosticSeries.Role = .total, isReference: Bool = false) {
             self.latex = latex
             self.values = values
             self.role = role
+            self.isReference = isReference
         }
     }
 
@@ -207,6 +211,8 @@ public protocol WaterMethod: ModelDescription {
     /// Points per axis offered, smallest first.
     func resolutions(dimension: Int) -> [Int]
     func defaultResolution(dimension: Int) -> Int
+    /// The heading over the resolution picker, in capitals.
+    var resolutionHeading: String { get }
     /// What a resolution is called, for a method whose resolution is not a
     /// grid side, such as a particle count. Nil for the usual grid label.
     func resolutionLabel(_ resolution: Int, dimension: Int) -> String?
@@ -233,6 +239,7 @@ public extension WaterMethod {
     var conservedSeries: Int? { nil }
     func resolutions(dimension: Int) -> [Int] { LatticeShape.resolutions(dimension: dimension) }
     func defaultResolution(dimension: Int) -> Int { LatticeShape.defaultResolution(dimension: dimension) }
+    var resolutionHeading: String { "GRID" }
     func resolutionLabel(_ resolution: Int, dimension: Int) -> String? { nil }
     func resolutionNote(_ resolution: Int, dimension: Int, _ p: ParameterValues) -> String? { nil }
     func frameTime(_ p: ParameterValues) -> Double { 1.0 / 60.0 }

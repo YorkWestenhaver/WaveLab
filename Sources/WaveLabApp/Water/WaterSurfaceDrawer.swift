@@ -30,8 +30,9 @@ final class WaterSurfaceDrawer: PaneDrawer {
     /// World size of the patch's longer side.
     private static let extent: Float = 4.4
     private static let fieldOfView: Float = 0.72
-    /// Low and to one side of the default camera, so slopes read by their shading.
-    private static let sun = simd_normalize(SIMD3<Float>(-0.855, 0.47, -0.22))
+    /// Low, to one side of the default camera and a little behind it: slopes
+    /// read by their shading, and the sun's own reflection falls off the block.
+    private static let sun = simd_normalize(SIMD3<Float>(-0.86, 0.47, 0.08))
     /// How far the block's sides reach below the still-water level over deep
     /// water, and below the lowest ground of a picture with a bed. World units.
     private static let skirt: Float = 0.42

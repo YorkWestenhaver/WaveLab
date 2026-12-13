@@ -8,6 +8,8 @@ struct ChartLine {
     let color: Color
     var width: CGFloat = 1.7
     var opacity = 0.95
+    /// Dash lengths, or empty for a solid line.
+    var dash: [CGFloat] = []
 }
 
 extension GraphicsContext {
@@ -54,7 +56,7 @@ extension GraphicsContext {
                 let point = CGPoint(x: x(index), y: y(value))
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            stroke(path, with: .color(line.color.opacity(line.opacity)), style: StrokeStyle(lineWidth: line.width, lineCap: .round, lineJoin: .round))
+            stroke(path, with: .color(line.color.opacity(line.opacity)), style: StrokeStyle(lineWidth: line.width, lineCap: line.dash.isEmpty ? .round : .butt, lineJoin: .round, dash: line.dash))
         }
     }
 }

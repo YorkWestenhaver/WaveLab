@@ -272,7 +272,7 @@ fragment float4 water_surface_frag(
     const float3 body = mix(deep, shallows, 0.6f * exp(-column / 6.0f));
     const float crest = smoothstep(-0.2f, 1.2f, height);
     const float through = pow(max(dot(V, -reflect(u.sun, float3(0.0f, 1.0f, 0.0f))), 0.0f), 3.0f);
-    float3 below = body * (0.55f + 1.1f * lit) + scatter * (0.22f + 0.60f * crest) * (0.25f + 1.25f * lit);
+    float3 below = body * (0.60f + 1.3f * lit) + scatter * (0.26f + 0.66f * crest) * (0.25f + 1.6f * lit);
     below += scatter * 0.9f * crest * through;
     if (hasBed) {
         // The bed through the water above it: red is absorbed first, so
@@ -284,12 +284,12 @@ fragment float4 water_surface_frag(
 
     // The sun's glitter.
     const float3 H = normalize(u.sun + V);
-    col += float3(1.00, 0.90, 0.72) * 7.0f * pow(max(dot(N, H), 0.0f), 900.0f);
+    col += float3(1.00, 0.90, 0.72) * 4.0f * pow(max(dot(N, H), 0.0f), 600.0f);
 
     // Foam, broken up so it reads as bubbles and not as paint.
     const float speckle = 0.65f + 0.35f * water_hash(floor(in.uv * float2(u.nx, u.ny) * 2.0f));
     const float foam = smoothstep(0.05f, 0.75f, centre.w * speckle);
-    col = mix(col, float3(0.86, 0.90, 0.92) * (0.55f + 0.55f * max(dot(N, u.sun), 0.0f)), foam * 0.9f);
+    col = mix(col, float3(1.90, 2.00, 2.05) * (0.60f + 0.60f * lit), foam * 0.9f);
 
     // Bare ground where the water gives out.
     col = mix(ground, col, wet);

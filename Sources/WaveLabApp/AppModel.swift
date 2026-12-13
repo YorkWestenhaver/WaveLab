@@ -58,6 +58,7 @@ final class AppModel {
         // Launch arguments choose the starting point, e.g.
         //   -model jeans_gravity -dimension 3 -grid 128 -preset cosmic_web -compare expanding_web
         //   -page water -method linear_ocean -scenario drop -grid 512 -compare wave_group -data YES
+        //   -page water -method shallow_water -scenario dam_break -compare dam_break -compareMethod particles
         let arguments = UserDefaults.standard
         func number(_ key: String) -> Int? { arguments.integer(forKey: key) > 0 ? arguments.integer(forKey: key) : nil }
         let page = arguments.string(forKey: "page").flatMap { name in AppPage.allCases.first { $0.rawValue.lowercased() == name.lowercased() } } ?? .simulation
@@ -82,7 +83,9 @@ final class AppModel {
 
         if let other = arguments.string(forKey: "compare") {
             if page == .water {
-                if let second = waterSession(like: water.focused, scenarioID: other) { water.open(second: second) }
+                if let second = waterSession(like: water.focused, methodID: arguments.string(forKey: "compareMethod"), scenarioID: other) {
+                    water.open(second: second)
+                }
             } else if let second = waveSession(like: waves.focused, presetID: other) {
                 waves.open(second: second)
             }

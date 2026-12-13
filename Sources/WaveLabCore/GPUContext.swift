@@ -95,14 +95,19 @@ public final class GPUContext: @unchecked Sendable {
     }
 
     /// Compiles the named kernel files together, in order, once per list:
-    /// for a client of something other than the FFT core.
-    func library(files: [String]) throws -> MTLLibrary {
+    /// for a client of something other than the FFT core. `exact` turns off
+    /// the compiler's fast-math rewrites, for kernels whose results must be
+    /// the same to the last bit wherever they are computed.
+    func library(files: [String], exact: Bool = false) throws -> MTLLibrary {
         let text = try files.map(source(named:)).joined(separator: "\n")
+        let key = (exact ? "exact\n" : "") + text
         lock.lock()
         defer { lock.unlock() }
-        if let cached = libraries[text] { return cached }
-        let library = try device.makeLibrary(source: text, options: nil)
-        libraries[text] = library
+        if let cached = libraries[key] { return cached }
+        let options = MTLCompileOptions()
+        if exact { options.mathMode = .safe }
+        let library = try device.makeLibrary(source: text, options: options)
+        libraries[key] = library
         return library
     }
 

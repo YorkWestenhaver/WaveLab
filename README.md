@@ -1,6 +1,6 @@
 # WaveLab
 
-A nonlinear wave laboratory for the Mac. It solves Schrödinger-type field equations on the GPU in one to four dimensions and lets you watch, poke and measure them as they run: rogue waves, soliton collisions, collapse, a wave field in an expanding universe, and gravity pulling a quantum fluid into a cosmic web. A second page simulates water itself, starting with the spectral ocean that games and films use.
+A nonlinear wave laboratory for the Mac. It solves Schrödinger-type field equations on the GPU in one to four dimensions and lets you watch, poke and measure them as they run: rogue waves, soliton collisions, collapse, a wave field in an expanding universe, and gravity pulling a quantum fluid into a cosmic web. A second page simulates water itself, five ways: from the spectral ocean that games and films use to particles that splash.
 
 Native Swift and Metal. No Python, no web view, one small dependency for typesetting.
 
@@ -46,26 +46,78 @@ Four dimensions work too. The view is a three-dimensional slice you can slide al
 
 ## Water
 
-![A wind sea and a swell side by side on the Water page, with the measured spectrum against the JONSWAP curve](docs/water-ocean.jpg)
+![One wind sea in the linear FFT ocean and in the nonlinear spectral method, side by side](docs/water-ocean.jpg)
 
-The Water page runs water methods on shared scenarios. A scenario is a starting setup defined once, so two panes can show the same problem solved by two methods. Each method carries a label saying what it is for: `GAME` for what a game engine runs, `ACCURATE` for what a wave or flow study runs.
+The Water page runs five water methods on shared scenarios. A scenario is a starting setup defined once, so two panes can show the same problem solved by two methods: above, one wind sea as linear waves and with the waves acting on each other. Each method carries a label saying what it is for: `GAME` for what a game engine runs, `ACCURATE` for what a wave study runs.
 
-The first method is the FFT ocean (Tessendorf, 2001): a sum of linear waves, each turning at its own frequency,
+| Method | Label | What it solves | Work per step |
+|---|---|---|---|
+| FFT Ocean | `GAME` | Linear waves, each turning at its own frequency (Tessendorf, 2001) | $O(N\log N)$ per frame, for any time step |
+| Shallow Water | `GAME` | Depth and momentum over a bed, with wet and dry fronts | $O(N)$ |
+| Stable Fluids | `GAME` | Incompressible flow carrying ink (Stam, 1999) | $O(N\log N)$ periodic, $O(N)$ with walls |
+| HOS Waves | `ACCURATE` | The ocean's waves acting on each other, to third order in steepness | $O(N\log N)$, 28 transforms |
+| Particles | `GAME` | Position-based fluids in a slice of a tank (Macklin and Müller, 2013) | $O(N)$ |
+
+### FFT ocean
 
 $$i\,\partial_t\zeta = \omega(|\nabla|)\,\zeta, \qquad \eta = \mathrm{Re}\,\zeta, \qquad \omega^2 = g\,k\tanh(kh).$$
 
 - **Any time step is exact.** The state is one complex amplitude per wavevector, and a step is one phase rotation per amplitude. Time runs backwards too.
 - **A wind sea from its spectrum.** Amplitudes are drawn from a JONSWAP spectrum with $\cos^{2s}$ directional spreading. The chart shows the measured spectrum against the curve it was drawn from.
-- **Four scenarios:** wind sea, swell, a drop in a pond, and a wave group whose crests run through it at twice its speed.
 - **Depth is live.** Lower it and the long waves slow to $\sqrt{gh}$.
 - **Drawn as a block of sea.** The surface is shifted sideways along the particle orbits, which sharpens the crests, and foam appears where that shift folds the surface over.
+
+### Shallow water
+
+![A tsunami steepening onto a coast and a wave wrapping an island](docs/water-shallow.jpg)
+
+$$h_t + \nabla\cdot(h\mathbf{u}) = 0, \qquad (h\mathbf{u})_t + \nabla\cdot\big(h\,\mathbf{u}\otimes\mathbf{u} + \tfrac12 g h^2 I\big) = -g\,h\,\nabla b.$$
+
+- **Scheme:** the central-upwind flux of Kurganov and Petrova (2007) on limited linear profiles, with a two-stage SSP Runge–Kutta step. At the faces it uses the hydrostatic reconstruction of Audusse et al. (2004), so a lake with a shoreline stays at rest and the depth never goes negative.
+- **Step:** Courant number 0.2 on the largest wave speed, which the measurement pass reduces on the GPU every frame.
+- **Six scenarios:** a dam break with the exact solution drawn dashed over the measured surface, a bore through a gap, a drop in a pond, waves onto a beach, a wave past an island and a tsunami onto a coast.
+- **Drawn with its bed:** sand shows through shallow water, and foam appears where the flow converges into a bore.
+
+### Stable Fluids
+
+![A vortex street behind a cylinder, drawn as two inks](docs/water-fluids.jpg)
+
+$$\partial_t\mathbf{u} + (\mathbf{u}\cdot\nabla)\mathbf{u} = -\nabla p + \nu\nabla^2\mathbf{u}, \qquad \nabla\cdot\mathbf{u} = 0.$$
+
+- **Advection:** semi-Lagrangian with a MacCormack correction, on a staggered grid. A step is two half steps with a reflection between them (Zehnder et al., 2018), which keeps the energy that plain advect-then-project loses.
+- **Periodic boxes:** projection and diffusion are exact in k-space, through the same transform as the wave models.
+- **Walls and obstacles:** a multigrid pressure solver, written as its own type (`PressureSolver`) for other grid methods to reuse.
+- **Five scenarios:** flow past a cylinder with a live Strouhal number, decaying turbulence with its energy spectrum, colliding vortex pairs, a jet and Taylor–Green vortices.
+- **Drawn from above** as two inks, or as vorticity with velocity streaks. Dragging stirs the fluid.
+
+### High-order spectral waves
+
+$$\eta_t = (1+|\nabla\eta|^2)\,W - \nabla\phi\cdot\nabla\eta, \qquad \phi_t = -g\,\eta - \tfrac12|\nabla\phi|^2 + \tfrac12(1+|\nabla\eta|^2)\,W^2.$$
+
+These are Zakharov's equations for the surface height $\eta$ and the potential at the surface $\phi$. The vertical velocity $W$ comes from the expansion of West et al. (1987) to third order.
+
+- **The linear part is exact.** The state is the ocean's own complex amplitude, advanced by fourth-order Runge–Kutta with an integrating factor, so small waves reproduce the FFT ocean for any step.
+- **A step is 28 transforms,** each carrying two real fields, dealiased by the $2/(M+1)$ rule.
+- **It starts from the ocean's states,** so the compare pane shows linear beside nonlinear from one start. Two scenarios are its own: a steep Stokes wave that keeps its shape, and a wave train whose faint ripple grows into a rogue wave. The Akhmediev breather on the Simulation page is the envelope of that same event.
+- **It cannot follow a wave that overturns.** The run stops with a message when a face reaches 60°. Below that, a filter at the top of the band stands in for whitecaps.
+
+### Particles
+
+![A dam break in shallow water and in particles, side by side](docs/water-particles.jpg)
+
+Each step predicts every particle's position under gravity, finds its neighbours, and moves particles apart until none is denser than water at rest, $\rho_i \le \rho_0$. Velocities follow from the displacement.
+
+- **Neighbours** come from a counting-sort cell index on the GPU, rebuilt every step and written as its own type (`CellIndex`) for other particle methods to reuse.
+- **Five scenarios:** a dam break, a drop into a pool, a sloshing tank, two dams and a fountain.
+- **Drawn as a body of water,** not as dots: a smoothed field with a lit edge, foam where fast water is thin, and spray.
+- **Two dimensions:** a vertical slice of a tank. Dragging pushes the water.
 
 ## Build and run
 
 Requires macOS 15 or later on Apple silicon, and the Swift 6 toolchain that ships with Xcode.
 
 ```bash
-# Run the test suite: 37 tests on the real GPU
+# Run the test suite: 74 tests on the real GPU
 swift test
 
 # Run from the command line
@@ -82,7 +134,10 @@ Launch arguments pick the starting point:
 open build/WaveLab.app --args -model jeans_gravity -dimension 3 -grid 128 -preset cosmic_web
 open build/WaveLab.app --args -model cosmo_nls -preset ds_hubble -compare ds_frozen
 open build/WaveLab.app --args -page water -method linear_ocean -scenario drop -compare wave_group
+open build/WaveLab.app --args -page water -method shallow_water -scenario dam_break -compare dam_break -compareMethod particles
 ```
+
+`-appearance dark` or `-appearance light` overrides the system appearance. `-background YES` launches without taking focus, with the window behind every other, for captures.
 
 ### Controls
 
@@ -96,7 +151,8 @@ open build/WaveLab.app --args -page water -method linear_ocean -scenario drop -c
 | 1 – 4 | Dimension |
 | Click or drag (1D) | Add a pulse to the field |
 | Drag, scroll, right-click (2D – 4D) | Orbit, zoom, add a pulse |
-| Drag, scroll, right-click (Water) | Orbit, zoom, drop a bump |
+| Drag, scroll, right-click (Water, surface views) | Orbit, zoom, drop a bump |
+| Drag, click (Stable Fluids, Particles) | Stir or push the water; a puff or a burst |
 
 Video goes to `Movies/WaveLab` and stills to `Pictures/WaveLab`.
 
@@ -135,12 +191,20 @@ Milliseconds per step, measured on an Apple M5 Max with `swift test --filter Per
 | 16⁴ | 65 536 | 0.096 | 0.18 |
 | 32⁴ | 1 048 576 | 0.64 | 1.24 |
 
-One display frame of the FFT ocean, whatever the time step, measured the same way:
+One display frame of each water method at normal speed, measured the same way:
 
-| Lattice | Sites | Frame |
-|---|---:|---:|
-| 512² | 262 144 | 0.21 |
-| 1024² | 1 048 576 | 0.54 |
+| Method | Size | Steps a frame | Frame |
+|---|---:|---:|---:|
+| FFT ocean | 512² | 1 | 0.21 |
+| | 1024² | 1 | 0.54 |
+| Shallow water, dam break | 512² | 7 | 0.35 |
+| | 1024² | 13 | 2.34 |
+| Stable Fluids, cylinder in a walled tunnel | 512 × 256 | 2 | 0.45 |
+| | 1024 × 512 | 3 | 1.45 |
+| HOS waves, wind sea | 512² | 1 | 1.25 |
+| | 1024² | 1 | 4.23 |
+| Particles, dam break | 65 536 | 27 | 1.85 |
+| | 262 144 | 53 | 11.86 |
 
 Because the stable step shrinks with the grid spacing squared, doubling the resolution in three dimensions costs about thirty-two times more per unit of simulated time. At display speed a 64³ run uses a few percent of the GPU and 128³ most of it; 256³ reaches a few percent of display speed. The app never stalls on a heavy grid: the simulation runs on its own queue, the display stays at 60 frames per second, and a badge shows the share of display speed the simulation is reaching.
 
@@ -160,9 +224,15 @@ Sources/WaveLabCore/          the solvers, with no dependencies beyond Metal
   Simulation.swift            one wave field on one lattice
   ScaleFactor.swift           a(t) laws and their closed-form integrals
   Models/                     one file per wave model
+  CellIndex.swift             counting-sort neighbour grid for particle methods
   Water/                      water methods, scenarios and the simulation around them
-  Water/Ocean/                the FFT ocean
-  Kernels/Water/              one kernel file per water method
+  Water/Ocean/                the FFT ocean and the starting states it shares
+  Water/ShallowWater/         shallow water over a bed
+  Water/Fluids/               Stable Fluids
+  Water/PressureSolver.swift  multigrid pressure solve for walled grids
+  Water/HOS/                  high-order spectral waves
+  Water/Particles/            position-based fluids
+  Kernels/Water/              the kernel files of the water methods
 Sources/WaveLabApp/           the SwiftUI and Metal application
   Stage.swift                 the sessions on stage and their transport, for any page
   Rendering/                  the stage renderer and one drawer per view
@@ -207,7 +277,7 @@ A model with a non-local field, such as gravity, also defines a source and a Fou
 
 A water method is one Swift type conforming to `WaterMethod`, a solver conforming to `WaterSolver`, and a kernel file under `Kernels/Water/`. The method describes itself the same way a wave model does and lists the scenarios it supports as its presets. The solver encodes its steps and its measurement into command buffers; the clock, frame pacing, charts, sidebar and compare panes are shared. Add the type to `WaterRegistry.standard` and it appears on the Water page.
 
-A spectral method compiles its kernel file as a client of `FFTCore.metal` and gets the transform through `FFTPlan`; a method on a grid or on particles brings its own kernels. A method whose state the existing `WaterView` cannot draw adds a view and a drawer for it.
+A spectral method compiles its kernel file as a client of `FFTCore.metal` and gets the transform through `FFTPlan`; a method on a grid or on particles compiles its own files with `GPUContext.library(files:)`. A method whose state no existing view can draw adds a `WaterView`, a drawer with its shader file, and one entry in the `waterViews` table, which also says what the pointer does over that view.
 
 ## What is tested
 
@@ -227,6 +297,14 @@ A spectral method compiles its kernel file as a client of `FFTCore.metal` and ge
 - that a drop starts with all its energy as height and ends with half;
 - that in shallow water nothing outruns $\sqrt{gh}$;
 - that the ocean returns to its starting surface when time is reversed;
+- a shallow-water dam break against Stoker's and Ritter's exact solutions, a lake at rest over an island, and volume through bores and floods;
+- that a centred drop in shallow water stays exactly symmetric;
+- a Taylor–Green vortex against its analytic decay, the divergence left after projection, and a Strouhal number of $0.2 \pm 0.04$ behind the cylinder;
+- the multigrid pressure solver's convergence on a stream past a cylinder;
+- a Stokes wave's shape and speed over forty periods, and the growth rate of a Benjamin–Feir sideband against theory;
+- the nonlinear wave method against the linear ocean at small amplitude, and its energy through a rogue-wave focus;
+- that the particle cell index finds exactly the neighbours a brute-force search finds, in two and three dimensions;
+- a pool of particles at rest, a blob in free fall, and a dam-break front that never outruns $2\sqrt{g h_0}$;
 - that every formula the interface shows typesets.
 
 ## Limits
@@ -235,12 +313,18 @@ A spectral method compiles its kernel file as a client of `FFTCore.metal` and ge
 - Periodic boxes with power-of-two extents.
 - Expansion laws with closed-form integrals: static, de Sitter and power law.
 - The interface runs at most two simulations at once.
+- Shallow water drives thin water too weakly on slopes steeper than its depth per cell.
+- Walls in Stable Fluids are a staircase of cells, so accuracy at an obstacle is first order.
+- HOS waves stops at breaking, and its wind seas lose a few percent of their energy to the filter over minutes.
+- Particles run in two dimensions only, and the water is slightly compressible: about half a percent dense at rest.
 
 ## Acknowledgements
 
 Mathematics is typeset with [SwiftMath](https://github.com/mgriebling/SwiftMath) in Latin Modern Math.
 
 References: J. A. C. Weideman and B. M. Herbst, *Split-step methods for the solution of the nonlinear Schrödinger equation*, SIAM J. Numer. Anal. 23 (1986); H. Yoshida, *Construction of higher order symplectic integrators*, Phys. Lett. A 150 (1990).
+
+Water: J. Tessendorf, *Simulating ocean water*, SIGGRAPH course notes (2001); A. Kurganov and G. Petrova, *A second-order well-balanced positivity preserving central-upwind scheme for the Saint-Venant system*, Commun. Math. Sci. 5 (2007); E. Audusse et al., *A fast and stable well-balanced scheme with hydrostatic reconstruction for shallow water flows*, SIAM J. Sci. Comput. 25 (2004); J. Stam, *Stable fluids*, SIGGRAPH (1999); J. Zehnder, R. Narain and B. Thomaszewski, *An advection-reflection solver for detail-preserving fluid simulation*, ACM Trans. Graph. 37 (2018); B. J. West et al., *A new numerical method for surface hydrodynamics*, J. Geophys. Res. 92 (1987); M. Macklin and M. Müller, *Position based fluids*, ACM Trans. Graph. 32 (2013).
 
 ## Licence
 

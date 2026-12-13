@@ -59,7 +59,7 @@ struct WaterSidebar: View {
                     session.select(dimension: $0)
                 }
             }
-            SectionHeader("GRID")
+            SectionHeader(session.method.resolutionHeading)
             ChoiceRow(values: session.method.resolutions(dimension: session.dimension), selected: session.resolution,
                       label: { session.method.resolutionLabel($0, dimension: session.dimension) ?? gridLabel(resolution: $0, dimension: session.dimension) }) {
                 session.select(resolution: $0)

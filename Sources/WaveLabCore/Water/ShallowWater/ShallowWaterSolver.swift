@@ -80,9 +80,7 @@ final class ShallowWaterSolver: WaterSolver {
         // Compiled without the compiler's fast-math rewrites, so that the two
         // cells sharing a face compute the same flux through it to the last
         // bit and a mirrored flow is the mirror image of the flow.
-        let options = MTLCompileOptions()
-        options.mathMode = .safe
-        let library = try context.device.makeLibrary(source: try context.source(named: "Water/ShallowWater"), options: options)
+        let library = try context.library(files: ["Water/ShallowWater"], exact: true)
         stage = try context.pipeline("sw_stage", in: library)
         measure = try context.pipeline("sw_measure", in: library)
         seed = try context.pipeline("sw_seed", in: library)
@@ -273,7 +271,7 @@ final class ShallowWaterSolver: WaterSolver {
             curves.append(WaterProfile.Curve(latex: #"\eta_{\mathrm{exact}}"#, values: columns.map { column in
                 let x = (Double(column) + 0.5) * dx - half
                 return Float(exact.depth(xi: elapsed > 0 ? x / elapsed : (x < 0 ? -.infinity : .infinity)) - depth)
-            }, role: .potential))
+            }, role: .potential, isReference: true))
         }
         curves.append(WaterProfile.Curve(latex: #"\eta"#, values: columns.map { cells[$0].x }, role: .total))
         return (WaterProfile(title: "SURFACE AND BED ALONG THE CENTRELINE", curves: curves), front)

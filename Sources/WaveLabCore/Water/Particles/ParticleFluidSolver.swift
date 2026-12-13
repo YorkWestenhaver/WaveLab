@@ -380,6 +380,6 @@ final class ParticleFluidSolver: WaterSolver {
             if xi >= 2 * speed { return 0 }
             return Float((2 * speed - xi) * (2 * speed - xi) / (9 * g))
         }
-        return WaterProfile.Curve(latex: #"h_{\mathrm{Ritter}}"#, values: values, role: .other)
+        return WaterProfile.Curve(latex: #"h_{\mathrm{Ritter}}"#, values: values, role: .other, isReference: true)
     }
 }

@@ -32,6 +32,7 @@ public struct ParticleFluidMethod: WaterMethod {
     public let tagline = "Particles moved each step until none is squeezed: water that splashes and breaks"
     public let supportedDimensions = [2]
     public let tier = WaterTier.game
+    public let resolutionHeading = "PARTICLES"
     public let spectrumHeading = "CONSTRAINT"
 
     public init() {}

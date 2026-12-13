@@ -111,7 +111,10 @@ private struct ProfilePanel: View {
             }
 
             Canvas { context, size in
-                draw(profile.curves.map { ChartLine(values: $0.values.map(Double.init), color: color($0.role), width: $0.role == .total ? 2.3 : 1.7) },
+                // References last, so they lie over what they are compared with.
+                let curves = profile.curves.filter { !$0.isReference } + profile.curves.filter(\.isReference)
+                draw(curves.map { ChartLine(values: $0.values.map(Double.init), color: color($0.role), width: $0.role == .total ? 2.3 : 1.7,
+                                            dash: $0.isReference ? [5, 4] : []) },
                      in: context, size: size)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
