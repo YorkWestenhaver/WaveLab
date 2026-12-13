@@ -2,9 +2,19 @@ import AppKit
 import SwiftUI
 
 final class WaveLabAppDelegate: NSObject, NSApplicationDelegate {
+    /// Launched with `-background YES`, the app takes no focus, shows no Dock
+    /// icon and keeps its window behind every other. For captures taken
+    /// while someone is using the Mac.
+    private let staysInBackground = UserDefaults.standard.bool(forKey: "background")
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        guard staysInBackground else {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        NSApp.setActivationPolicy(.accessory)
+        for window in NSApp.windows { window.orderBack(nil) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
