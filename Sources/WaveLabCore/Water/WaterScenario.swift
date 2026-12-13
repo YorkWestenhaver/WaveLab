@@ -17,6 +17,10 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
     case island
     case tsunami
     case bore
+    case taylorGreen
+    case vortexPair
+    case jet
+    case turbulence
 
     public init?(id: String) {
         guard let match = Self.allCases.first(where: { $0.id == id }) else { return nil }
@@ -35,6 +39,10 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .island: return "island"
         case .tsunami: return "tsunami"
         case .bore: return "bore"
+        case .taylorGreen: return "taylor_green"
+        case .vortexPair: return "vortex_pair"
+        case .jet: return "jet"
+        case .turbulence: return "turbulence"
         }
     }
 
@@ -50,6 +58,10 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .island: return "Wave past an Island"
         case .tsunami: return "Tsunami onto a Coast"
         case .bore: return "Bore through a Gap"
+        case .taylorGreen: return "Taylor–Green Vortices"
+        case .vortexPair: return "Colliding Vortex Pairs"
+        case .jet: return "Jet"
+        case .turbulence: return "Decaying Turbulence"
         }
     }
 
@@ -65,6 +77,10 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .island: return "A single wave meeting a round island. It bends around both sides, runs up the shore and meets itself behind."
         case .tsunami: return "A long, low wave from deep water. It slows and grows over the shelf, steepens into a bore and floods a bay."
         case .bore: return "Water held behind a wall with one opening, released at once. A bore fans out from the gap."
+        case .taylorGreen: return "A square array of vortices turning in alternate directions. Viscosity slows it at a rate known exactly."
+        case .vortexPair: return "Two pairs of counter-rotating vortices sent at each other in a periodic box."
+        case .jet: return "A fast stream through still water. Its edges are unstable and roll up into vortices."
+        case .turbulence: return "Many small eddies set spinning at random and left alone in a periodic box."
         }
     }
 
