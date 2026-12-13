@@ -100,7 +100,8 @@ final class OceanTests: XCTestCase {
         // In 2 m of water nothing outruns sqrt(g h), so the rings of a drop stay inside that radius.
         let depth = 2.0
         let (simulation, _) = try Tank.simulation(method, scenario: .drop, resolution: 256, ["depth": depth])
-        let seconds = 12.0
+        // Short enough that the rings have not reached the edge of the periodic box.
+        let seconds = 6.0
         simulation.advance(by: seconds)
         let shape = simulation.shape
         let reach = (LinearOceanMethod.gravity * depth).squareRoot() * seconds + 4 * 0.03 * Double(shape.lengths[0])
@@ -111,6 +112,21 @@ final class OceanTests: XCTestCase {
             if (x * x + y * y).squareRoot() < reach { inside += Double(site.x * site.x) } else { outside += Double(site.x * site.x) }
         }
         XCTAssertLessThan(outside, 1e-4 * inside)
+    }
+
+    func testADisturbanceLandsWhereItIsDropped() throws {
+        let (simulation, _) = try Tank.simulation(method, scenario: .drop, resolution: 256)
+        simulation.advance(by: 40)   // let the scenario's own bump spread out
+        let before = simulation.snapshot.measurement.values[2]
+        let target = SIMD2<Float>(30, -20)
+        simulation.disturb(WaterDisturbance(position: target, radius: 3, strength: 1))
+        XCTAssertGreaterThan(simulation.snapshot.measurement.values[2], 1.1 * before, "the drop adds energy")
+        let shape = simulation.shape
+        let surface = Tank.surface(simulation)
+        let top = surface.indices.max { surface[$0].x < surface[$1].x }!
+        let x = shape.coordinate(axis: 0, index: shape.axisIndex(flat: top, axis: 0))
+        let y = shape.coordinate(axis: 1, index: shape.axisIndex(flat: top, axis: 1))
+        XCTAssertLessThan(simd_distance(SIMD2(x, y), target), 2 * shape.dx(axis: 0))
     }
 
     func testEveryScenarioOfEveryMethodRuns() throws {

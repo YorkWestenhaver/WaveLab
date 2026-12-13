@@ -1,15 +1,15 @@
 import SwiftUI
 import WaveLabCore
 
-/// The two instrument panels under the stage, for the focused session:
+/// The two instrument panels under the wave stage, for the focused session:
 /// energy against time, and the dispersion relation with the live spectrum.
 struct DiagnosticsCharts: View {
     let app: AppModel
 
     var body: some View {
         HStack(spacing: 10) {
-            EnergyPanel(app: app, session: app.focused)
-            SpectrumPanel(app: app, session: app.focused)
+            EnergyPanel(app: app, session: app.waves.focused)
+            SpectrumPanel(app: app, session: app.waves.focused)
         }
     }
 }
@@ -28,9 +28,7 @@ private struct EnergyPanel: View {
         let _ = colorScheme
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("ENERGY").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Theme.inkSecondary)
-                Spacer()
+            ChartHeader(title: "ENERGY") {
                 if conservative {
                     Badge(text: String(format: "H conserved · drift %.1e", d.relativeHamiltonianDrift), icon: "checkmark.seal.fill", color: Theme.total)
                 } else {
@@ -39,73 +37,33 @@ private struct EnergyPanel: View {
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                legend(#"E_{\mathrm{kin}}"#, value: String(format: "%+.2f", d.kineticEnergy), color: Theme.kinetic)
-                legend(#"E_{\mathrm{pot}}"#, value: String(format: "%+.2f", d.potentialEnergy), color: Theme.potential)
-                legend("H", value: String(format: "%+.3f", d.hamiltonian), color: Theme.total)
+                ChartLegend(latex: #"E_{\mathrm{kin}}"#, value: String(format: "%+.2f", d.kineticEnergy), color: Theme.kinetic)
+                ChartLegend(latex: #"E_{\mathrm{pot}}"#, value: String(format: "%+.2f", d.potentialEnergy), color: Theme.potential)
+                ChartLegend(latex: "H", value: String(format: "%+.3f", d.hamiltonian), color: Theme.total)
                 Spacer()
-                legend("M", value: String(format: "%.2f", d.mass), color: Theme.inkMuted)
+                ChartLegend(latex: "M", value: String(format: "%.2f", d.mass), color: Theme.inkMuted)
             }
 
             Canvas { context, size in
-                draw(context, size: size, history: session.history, highlight: highlight)
+                context.draw(lines: lines(session.history, highlight: highlight), size: size)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
+            .chartWell()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .panel(highlighted: [.totalHamiltonian, .dispersionKinetic, .nonlinearityPotential, .gravityPotential].contains(highlight) ? Theme.total : nil)
     }
 
-    private func legend(_ latex: String, value: String, color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 3).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-            MathText(latex, size: 11.5, color: Theme.inkSecondary)
-            Text(value).font(.system(size: 10.5, weight: .semibold, design: .monospaced)).monospacedDigit().foregroundStyle(color)
-        }
-    }
-
-    private func draw(_ context: GraphicsContext, size: CGSize, history: [EnergySample], highlight: HighlightTarget) {
-        guard !history.isEmpty else { return }
-        let left: CGFloat = 46, right: CGFloat = 10, top: CGFloat = 10, bottom: CGFloat = 14
-        let width = max(size.width - left - right, 10)
-        let height = max(size.height - top - bottom, 10)
-
-        var low = 0.0, high = 0.0
-        for sample in history {
-            low = min(low, sample.kinetic, sample.potential, sample.total)
-            high = max(high, sample.kinetic, sample.potential, sample.total)
-        }
-        let span = max(high - low, 1.0)
-        low -= 0.1 * span
-        high += 0.1 * span
-
-        func y(_ value: Double) -> CGFloat { top + CGFloat(1 - (value - low) / (high - low)) * height }
-        func x(_ index: Int) -> CGFloat { left + CGFloat(index) / CGFloat(max(history.count - 1, 1)) * width }
-
-        var zero = Path()
-        zero.move(to: CGPoint(x: left, y: y(0)))
-        zero.addLine(to: CGPoint(x: size.width - right, y: y(0)))
-        context.stroke(zero, with: .color(Theme.hairline), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-
-        for (label, position) in [(String(format: "%+.0f", high), top + 4), ("0", y(0)), (String(format: "%+.0f", low), size.height - bottom - 4)] {
-            context.draw(Text(label).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(Theme.inkMuted),
-                         at: CGPoint(x: left - 5, y: position), anchor: .trailing)
-        }
-
-        func stroke(_ value: (EnergySample) -> Double, color: Color, width: CGFloat, opacity: Double = 0.95) {
-            var path = Path()
-            for (index, sample) in history.enumerated() {
-                let point = CGPoint(x: x(index), y: y(value(sample)))
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-            context.stroke(path, with: .color(color.opacity(opacity)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-        }
+    private func lines(_ history: [EnergySample], highlight: HighlightTarget) -> [ChartLine] {
         let gravity = highlight == .nonlinearityPotential || highlight == .gravityPotential
-        stroke({ $0.kinetic }, color: Theme.kinetic, width: highlight == .dispersionKinetic ? 2.6 : 1.7)
-        stroke({ $0.potential }, color: Theme.potential, width: gravity ? 2.6 : 1.7)
-        stroke({ $0.total }, color: Theme.total, width: (highlight == .totalHamiltonian ? 3.2 : 2.3) + 3, opacity: 0.18)
-        stroke({ $0.total }, color: Theme.total, width: highlight == .totalHamiltonian ? 3.2 : 2.3)
+        let totalWidth: CGFloat = highlight == .totalHamiltonian ? 3.2 : 2.3
+        let total = history.map(\.total)
+        return [
+            ChartLine(values: history.map(\.kinetic), color: Theme.kinetic, width: highlight == .dispersionKinetic ? 2.6 : 1.7),
+            ChartLine(values: history.map(\.potential), color: Theme.potential, width: gravity ? 2.6 : 1.7),
+            ChartLine(values: total, color: Theme.total, width: totalWidth + 3, opacity: 0.18),
+            ChartLine(values: total, color: Theme.total, width: totalWidth)
+        ]
     }
 }
 
@@ -123,9 +81,7 @@ private struct SpectrumPanel: View {
         let _ = colorScheme
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("DISPERSION AND LIVE SPECTRUM").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(Theme.inkSecondary)
-                Spacer()
+            ChartHeader(title: "DISPERSION AND LIVE SPECTRUM") {
                 if kc > 0.02 {
                     Badge(text: String(format: "unstable for 0 < k < %.2f", kc), icon: "flame.fill", color: Theme.unstable)
                 } else {
@@ -134,8 +90,8 @@ private struct SpectrumPanel: View {
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                key(#"\gamma(k)=\mathrm{Im}\,\omega"#, color: Theme.unstable)
-                key(#"|\hat\psi(k)|"#, color: Theme.cyan)
+                ChartLegend(latex: #"\gamma(k)=\mathrm{Im}\,\omega"#, color: Theme.unstable)
+                ChartLegend(latex: #"|\hat\psi(k)|"#, color: Theme.cyan)
                 Spacer()
                 if session.isExpanding {
                     HStack(spacing: 4) {
@@ -152,27 +108,18 @@ private struct SpectrumPanel: View {
                     drawSpectrum(context, size: size, d: d, kc: kc)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
+                .chartWell()
 
                 Canvas { context, size in
                     drawFrequencyPlane(context, size: size, time: d.time)
                 }
                 .frame(width: 122)
                 .frame(maxHeight: .infinity)
-                .background(Theme.well, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.hairline, lineWidth: 1))
+                .chartWell()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .panel(highlighted: app.highlight == .dispersionSpectrum ? Theme.unstable : nil)
-    }
-
-    private func key(_ latex: String, color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 3).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 3 }
-            MathText(latex, size: 11, color: Theme.inkSecondary)
-        }
     }
 
     private func point(_ k: Double, time: Double) -> DispersionPoint {

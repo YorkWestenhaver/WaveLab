@@ -123,8 +123,8 @@ public struct LinearOceanMethod: WaterMethod {
         [
             WaterScenario.randomSea.preset(["wind": 9, "direction": 25, "spread": 6, "gamma": 3.3, "depth": 200, "chop": 1.0, "patch": 256]),
             WaterScenario.swell.preset(["wind": 12, "direction": 10, "spread": 40, "gamma": 7, "depth": 200, "chop": 1.0, "patch": 512]),
-            WaterScenario.drop.preset(["depth": 200, "chop": 1.0, "patch": 256]),
-            WaterScenario.waveGroup.preset(["direction": 0, "depth": 200, "chop": 1.0, "patch": 256])
+            WaterScenario.drop.preset(["depth": 200, "chop": 1.0, "patch": 128]),
+            WaterScenario.waveGroup.preset(["direction": 0, "depth": 200, "chop": 1.0, "patch": 128])
         ]
     }
 
@@ -184,8 +184,8 @@ public struct LinearOceanMethod: WaterMethod {
         return peak * peak / gravity
     }
 
-    /// Carrier wavenumber of the wave group: twenty wavelengths across the patch.
-    static func groupWavenumber(patch: Double) -> Double { 2 * Double.pi * 20 / patch }
+    /// Carrier wavenumber of the wave group: twelve wavelengths across the patch.
+    static func groupWavenumber(patch: Double) -> Double { 2 * Double.pi * 12 / patch }
 
     /// The JONSWAP spectrum as a density in wavenumber, all directions summed.
     static func wavenumberSpectrum(k: Double, wind: Double, gamma: Double) -> Double {

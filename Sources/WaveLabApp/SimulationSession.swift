@@ -10,28 +10,12 @@ struct EnergySample: Sendable {
     let total: Double
 }
 
-/// Orbit camera for the 2D surface and the 3D volume.
-struct OrbitCamera {
-    var yaw: Float = 0.62
-    var pitch: Float = 0.56
-    var distance: Float = 5.4
-
-    mutating func orbit(dx: Float, dy: Float) {
-        yaw -= dx * 0.0085
-        pitch = max(-1.32, min(1.32, pitch - dy * 0.0085))
-    }
-
-    mutating func zoom(by delta: Float) {
-        distance = max(2.2, min(11.5, distance - delta))
-    }
-}
-
 /// One simulation and everything the interface shows about it: which model,
 /// preset, dimension and grid it runs, its parameters, and its latest
 /// diagnostics. The app shows one session, or two side by side.
 @MainActor
 @Observable
-final class SimulationSession: Identifiable {
+final class SimulationSession: Identifiable, StageSession {
     nonisolated let id = UUID()
     let registry: ModelRegistry
 
@@ -82,6 +66,10 @@ final class SimulationSession: Identifiable {
             MainActor.assumeIsolated { self?.receive(frame) }
         }
     }
+
+    var viewKey: String { dimension == 1 ? "wave.tank" : (dimension == 2 ? "wave.surface" : "wave.volume") }
+    var orbitsOnDrag: Bool { dimension > 1 }
+    var allowsReverse: Bool { true }
 
     var shape: LatticeShape { .standard(dimension: dimension, resolution: resolution) }
     var preset: ModelPreset? { model.preset(id: presetID) }

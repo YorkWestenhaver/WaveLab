@@ -100,9 +100,9 @@ public final class Runner<S: Solver>: @unchecked Sendable {
     private func startFrame(duration: Double, budget: Double) {
         // Until a frame on this lattice has been timed, take only a few steps.
         let maxSteps = millisecondsPerStep > 0 ? max(1, Int(budget / millisecondsPerStep)) : 4
+        let before = solver.time
         guard let frame = solver.makeFrame(duration: duration, maxSteps: maxSteps) else { return }
         inFlight = true
-        let before = solver.time
         let steps = frame.steps
         frame.commands.addCompletedHandler { [self] completed in
             let gpuSeconds = completed.gpuEndTime - completed.gpuStartTime

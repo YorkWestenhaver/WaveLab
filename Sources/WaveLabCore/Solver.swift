@@ -5,7 +5,7 @@ import Metal
 /// of time steps into command buffers and reads back what each frame measured.
 ///
 /// A solver is not thread-safe. The runner confines it to one queue.
-public protocol Solver: AnyObject {
+public protocol Solver: AnyObject, SendableMetatype {
     /// What to simulate: everything needed to build an initial state.
     associatedtype Configuration: Sendable
     /// What a frame measured.

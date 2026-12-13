@@ -1,6 +1,6 @@
 # WaveLab
 
-A nonlinear wave laboratory for the Mac. It solves Schrödinger-type field equations on the GPU in one to four dimensions and lets you watch, poke and measure them as they run: rogue waves, soliton collisions, collapse, a wave field in an expanding universe, and gravity pulling a quantum fluid into a cosmic web.
+A nonlinear wave laboratory for the Mac. It solves Schrödinger-type field equations on the GPU in one to four dimensions and lets you watch, poke and measure them as they run: rogue waves, soliton collisions, collapse, a wave field in an expanding universe, and gravity pulling a quantum fluid into a cosmic web. A second page simulates water itself, starting with the spectral ocean that games and films use.
 
 Native Swift and Metal. No Python, no web view, one small dependency for typesetting.
 
@@ -44,12 +44,28 @@ Four dimensions work too. The view is a three-dimensional slice you can slide al
 
 ![Two four-dimensional runs on a 32⁴ lattice, shown as three-dimensional slices](docs/four-dimensions.jpg)
 
+## Water
+
+![A wind sea and a swell side by side on the Water page, with the measured spectrum against the JONSWAP curve](docs/water-ocean.jpg)
+
+The Water page runs water methods on shared scenarios. A scenario is a starting setup defined once, so two panes can show the same problem solved by two methods. Each method carries a label saying what it is for: `GAME` for what a game engine runs, `ACCURATE` for what a wave or flow study runs.
+
+The first method is the FFT ocean (Tessendorf, 2001): a sum of linear waves, each turning at its own frequency,
+
+$$i\,\partial_t\zeta = \omega(|\nabla|)\,\zeta, \qquad \eta = \mathrm{Re}\,\zeta, \qquad \omega^2 = g\,k\tanh(kh).$$
+
+- **Any time step is exact.** The state is one complex amplitude per wavevector, and a step is one phase rotation per amplitude. Time runs backwards too.
+- **A wind sea from its spectrum.** Amplitudes are drawn from a JONSWAP spectrum with $\cos^{2s}$ directional spreading. The chart shows the measured spectrum against the curve it was drawn from.
+- **Four scenarios:** wind sea, swell, a drop in a pond, and a wave group whose crests run through it at twice its speed.
+- **Depth is live.** Lower it and the long waves slow to $\sqrt{gh}$.
+- **Drawn as a block of sea.** The surface is shifted sideways along the particle orbits, which sharpens the crests, and foam appears where that shift folds the surface over.
+
 ## Build and run
 
 Requires macOS 15 or later on Apple silicon, and the Swift 6 toolchain that ships with Xcode.
 
 ```bash
-# Run the test suite: 29 tests on the real GPU
+# Run the test suite: 37 tests on the real GPU
 swift test
 
 # Run from the command line
@@ -65,6 +81,7 @@ Launch arguments pick the starting point:
 ```bash
 open build/WaveLab.app --args -model jeans_gravity -dimension 3 -grid 128 -preset cosmic_web
 open build/WaveLab.app --args -model cosmo_nls -preset ds_hubble -compare ds_frozen
+open build/WaveLab.app --args -page water -method linear_ocean -scenario drop -compare wave_group
 ```
 
 ### Controls
@@ -79,6 +96,7 @@ open build/WaveLab.app --args -model cosmo_nls -preset ds_hubble -compare ds_fro
 | 1 – 4 | Dimension |
 | Click or drag (1D) | Add a pulse to the field |
 | Drag, scroll, right-click (2D – 4D) | Orbit, zoom, add a pulse |
+| Drag, scroll, right-click (Water) | Orbit, zoom, drop a bump |
 
 Video goes to `Movies/WaveLab` and stills to `Pictures/WaveLab`.
 
@@ -117,21 +135,41 @@ Milliseconds per step, measured on an Apple M5 Max with `swift test --filter Per
 | 16⁴ | 65 536 | 0.096 | 0.18 |
 | 32⁴ | 1 048 576 | 0.64 | 1.24 |
 
+One display frame of the FFT ocean, whatever the time step, measured the same way:
+
+| Lattice | Sites | Frame |
+|---|---:|---:|
+| 512² | 262 144 | 0.21 |
+| 1024² | 1 048 576 | 0.54 |
+
 Because the stable step shrinks with the grid spacing squared, doubling the resolution in three dimensions costs about thirty-two times more per unit of simulated time. At display speed a 64³ run uses a few percent of the GPU and 128³ most of it; 256³ reaches a few percent of display speed. The app never stalls on a heavy grid: the simulation runs on its own queue, the display stays at 60 frames per second, and a badge shows the share of display speed the simulation is reaching.
 
 ### Layout
 
 ```
-Sources/WaveLabCore/          the solver, with no dependencies beyond Metal
+Sources/WaveLabCore/          the solvers, with no dependencies beyond Metal
   Lattice.swift               power-of-two periodic lattices of rank 1 to 4
+  ModelDescription.swift      what the interface knows about anything it simulates
+  Solver.swift                what a runner drives
+  Runner.swift                runs a solver without blocking the caller
+  GPUContext.swift            device, queue, cache of compiled kernel libraries
+  FFTPlan.swift               encodes transforms for any client of the FFT core
+  Kernels/FFTCore.metal       the transform, compiled with each client's source
+  Kernels/WaveKernels.metal   the wave models' client: physics hooks, diagnostics, seeding
+  WaveModel.swift             the protocol a wave model implements
+  Simulation.swift            one wave field on one lattice
   ScaleFactor.swift           a(t) laws and their closed-form integrals
-  WaveModel.swift             the protocol a model implements
-  Kernels/Kernels.metal       FFT, diagnostics and seeding, as a template
-  GPUContext.swift            device, queue, per-model kernel cache
-  Simulation.swift            one field on one lattice
-  SimulationRunner.swift      runs a simulation without blocking the caller
-  Models/                     one file per model
+  Models/                     one file per wave model
+  Water/                      water methods, scenarios and the simulation around them
+  Water/Ocean/                the FFT ocean
+  Kernels/Water/              one kernel file per water method
 Sources/WaveLabApp/           the SwiftUI and Metal application
+  Stage.swift                 the sessions on stage and their transport, for any page
+  Rendering/                  the stage renderer and one drawer per view
+  Shaders/                    one shader file per view, on a shared Common.metal
+  Views/                      the page layout and the pieces pages share
+  Water/                      the Water page
+  Notes/                      the Notes page
 Tests/WaveLabCoreTests/       physics, numerics and typesetting tests
 ```
 
@@ -165,6 +203,12 @@ func coefficients(_ p: ParameterValues, dimension: Int, weight: ScaleWeight) -> 
 
 A model with a non-local field, such as gravity, also defines a source and a Fourier-space filter and gets the solve for free. Any dispersion $\omega(k)$ and any local or filtered nonlinearity fits; equations that are second order in time do not. Register the type in `ModelRegistry.standard` and it appears in the app with typeset equations, sliders, presets, charts and every view.
 
+### Adding a water method
+
+A water method is one Swift type conforming to `WaterMethod`, a solver conforming to `WaterSolver`, and a kernel file under `Kernels/Water/`. The method describes itself the same way a wave model does and lists the scenarios it supports as its presets. The solver encodes its steps and its measurement into command buffers; the clock, frame pacing, charts, sidebar and compare panes are shared. Add the type to `WaterRegistry.standard` and it appears on the Water page.
+
+A spectral method compiles its kernel file as a client of `FFTCore.metal` and gets the transform through `FFTPlan`; a method on a grid or on particles brings its own kernels. A method whose state the existing `WaterView` cannot draw adds a view and a drawer for it.
+
 ## What is tested
 
 `swift test` runs on the GPU and checks, among other things:
@@ -178,6 +222,11 @@ A model with a non-local field, such as gravity, also defines a source and a Fou
 - whether a rogue wave forms on either side of the growth budget;
 - the Jeans growth rate against the dispersion relation in one, two and three dimensions;
 - that every preset of every model runs in every dimension it supports;
+- the variance of a wind sea against the integral of its spectrum, and its energy over twenty seconds;
+- a wave group's speed against half the phase speed;
+- that a drop starts with all its energy as height and ends with half;
+- that in shallow water nothing outruns $\sqrt{gh}$;
+- that the ocean returns to its starting surface when time is reversed;
 - that every formula the interface shows typesets.
 
 ## Limits
