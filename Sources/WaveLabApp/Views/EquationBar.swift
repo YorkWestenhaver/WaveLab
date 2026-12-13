@@ -32,7 +32,7 @@ struct EquationBar: View {
                                 if index == 0 { MathText("=", size: 14, color: Theme.inkSecondary) }
                             }
                         }
-                        group("SPECTRUM", color: Theme.unstable.opacity(0.90)) {
+                        group(description.spectrumHeading, color: Theme.unstable.opacity(0.90)) {
                             ForEach(description.spectrum) { chip($0) }
                         }
                     }
