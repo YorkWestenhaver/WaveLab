@@ -19,9 +19,11 @@ private struct WaterSurfaceUniforms {
     var mesh: UInt32
     var flags: UInt32
     var skirt: Float
+    var time: Float
 }
 
-/// Draws a `WaterView.surface` picture as a block of sea under a sky.
+/// Draws a `WaterView.surface` picture as a block of sea under a sky, over
+/// its bed when the picture brings one.
 @MainActor
 final class WaterSurfaceDrawer: PaneDrawer {
     private static let shaderFile = "WaterSurface"
@@ -30,6 +32,10 @@ final class WaterSurfaceDrawer: PaneDrawer {
     private static let fieldOfView: Float = 0.72
     /// Low and to one side of the default camera, so slopes read by their shading.
     private static let sun = simd_normalize(SIMD3<Float>(-0.855, 0.47, -0.22))
+    /// How far the block's sides reach below the still-water level over deep
+    /// water, and below the lowest ground of a picture with a bed. World units.
+    private static let skirt: Float = 0.42
+    private static let groundSkirt: Float = 0.16
 
     private unowned let session: WaterSession
     private unowned let app: AppModel
@@ -89,12 +95,15 @@ final class WaterSurfaceDrawer: PaneDrawer {
         let (eye, viewProjection) = Self.view(camera: session.camera, aspect: aspect)
         let mesh = RenderKit.meshSize(for: state.shape.extents)
         let indices = kit.mesh(mesh)
+        let bed = state.picture.buffers.count > 1 ? state.picture.buffers[1] : nil
+        let scale = Self.scale([scalars[0], scalars[1]])
+        let vertical = Float(app.waterVerticalScale)
         var uniforms = WaterSurfaceUniforms(
             viewProjection: viewProjection,
             inverseViewProjection: viewProjection.inverse,
             cameraPos: eye,
-            scale: Self.scale([scalars[0], scalars[1]]),
-            vertical: Float(app.waterVerticalScale),
+            scale: scale,
+            vertical: vertical,
             reference: scalars[2],
             depth: scalars[3],
             sun: Self.sun,
@@ -102,14 +111,18 @@ final class WaterSurfaceDrawer: PaneDrawer {
             nx: UInt32(state.shape.extents[0]),
             ny: UInt32(state.shape.extents[1]),
             mesh: UInt32(mesh),
-            flags: app.waterDataView ? 1 : 0,
-            skirt: 0.42
+            flags: (app.waterDataView ? 1 : 0) | (bed == nil ? 0 : 2),
+            skirt: bed == nil ? Self.skirt : scalars[3] * scale * vertical + Self.groundSkirt,
+            time: Float(session.diagnostics.time)
         )
         let bytes = MemoryLayout<WaterSurfaceUniforms>.stride
         encoder.setVertexBuffer(field, offset: 0, index: 0)
         encoder.setVertexBytes(&uniforms, length: bytes, index: 1)
         encoder.setFragmentBuffer(field, offset: 0, index: 0)
         encoder.setFragmentBytes(&uniforms, length: bytes, index: 1)
+        // The shaders read the bed only when the flag says it is there, but the slot must hold a buffer.
+        encoder.setVertexBuffer(bed ?? field, offset: 0, index: 2)
+        encoder.setFragmentBuffer(bed ?? field, offset: 0, index: 2)
 
         encoder.setRenderPipelineState(backdrop)
         encoder.setDepthStencilState(kit.flatState)
