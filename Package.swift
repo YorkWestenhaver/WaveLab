@@ -18,7 +18,7 @@ let package = Package(
         .target(
             name: "WaveLabCore",
             resources: [
-                .copy("Kernels/Kernels.metal")
+                .copy("Kernels")
             ]
         ),
         .executableTarget(
@@ -28,7 +28,7 @@ let package = Package(
                 .product(name: "SwiftMath", package: "SwiftMath")
             ],
             resources: [
-                .copy("Shaders/RenderShaders.metal")
+                .copy("Shaders")
             ]
         ),
         .testTarget(

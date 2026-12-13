@@ -2,18 +2,7 @@ import Foundation
 import Metal
 import simd
 
-// Uniform layouts matching Kernels.metal.
-private struct PassUniforms {
-    var axisShift: UInt32
-    var log2Length: UInt32
-    var log2Fibers: UInt32
-    var twiddleShift: UInt32
-    var flags: UInt32
-    var direction: Float
-    var scale: Float
-    var pad: UInt32 = 0
-}
-
+// Uniform layouts matching WaveKernels.metal.
 private struct DiagUniforms {
     var invBinWidth: Float
     var gradientWeight: Float
@@ -55,14 +44,41 @@ private enum PassFlag {
 ///
 /// Not thread-safe. Tests drive it directly; the app drives it through
 /// `SimulationRunner`, which confines it to one queue.
-public final class Simulation {
+public final class Simulation: Solver {
+    /// Which model to run, with which parameters, on which lattice, from
+    /// which of the model's initial conditions.
+    public struct Configuration: Sendable {
+        public var model: any WaveModel
+        public var parameters: ParameterValues
+        public var shape: LatticeShape
+        public var seed: UInt32
+
+        public init(model: any WaveModel, parameters: ParameterValues, shape: LatticeShape, seed: UInt32) {
+            self.model = model
+            self.parameters = parameters
+            self.shape = shape
+            self.seed = seed
+        }
+    }
+
+    /// A Gaussian pulse added in phase with the local field.
+    public struct Pulse: Sendable {
+        public var center: SIMD4<Float>
+        public var amplitude: Float
+        public var width: Float
+        public var phaseKick: Float
+
+        public init(center: SIMD4<Float>, amplitude: Float, width: Float, phaseKick: Float) {
+            self.center = center
+            self.amplitude = amplitude
+            self.width = width
+            self.phaseKick = phaseKick
+        }
+    }
+
     public static let spectrumBins = 48
     private static let kColumns = spectrumBins + 2
-    private static let coefficientCount = 16
     private static let rowsPerChunk = 1024
-    /// log2 of the threads one FFT threadgroup aims for. 256 measured fastest
-    /// of 128, 256, 512 and 1024 on Apple silicon (PerformanceTests).
-    private static let log2GroupThreads = 8
 
     public let context: GPUContext
     public private(set) var model: any WaveModel
@@ -82,7 +98,7 @@ public final class Simulation {
     public var spectrumMaxK = 3.6
 
     private var kernels: KernelSet
-    private var lattice: MTLBuffer!
+    private var plan: FFTPlan
     private var psi: MTLBuffer!
     private var work: MTLBuffer!
     private var aux: MTLBuffer?
@@ -108,8 +124,11 @@ public final class Simulation {
         self.context = context
         self.model = model
         self.parameters = ParameterValues(defaultsOf: model)
-        self.kernels = try context.kernels(for: model)
-        self.shape = shape ?? .standard(dimension: model.supportedDimensions[0])
+        let kernels = try context.kernels(for: model)
+        let shape = shape ?? .standard(dimension: model.supportedDimensions[0])
+        self.kernels = kernels
+        self.shape = shape
+        self.plan = FFTPlan(context: context, shape: shape, kernels: kernels.fft)
         allocate()
     }
 
@@ -123,8 +142,6 @@ public final class Simulation {
         let device = context.device
         let n = shape.totalCount
         let complexBytes = n * MemoryLayout<SIMD2<Float>>.stride
-        var uniforms = shape.uniforms
-        lattice = device.makeBuffer(bytes: &uniforms, length: MemoryLayout<LatticeUniforms>.stride, options: .storageModeShared)!
         psi = device.makeBuffer(length: complexBytes, options: .storageModeShared)!
         work = device.makeBuffer(length: complexBytes, options: .storageModeShared)!
         aux = model.usesAuxField ? device.makeBuffer(length: complexBytes, options: .storageModeShared)! : nil
@@ -153,6 +170,7 @@ public final class Simulation {
         model = newModel
         kernels = newKernels
         parameters = newParameters
+        plan = newShape == shape ? plan.with(newKernels.fft) : FFTPlan(context: context, shape: newShape, kernels: newKernels.fft)
         shape = newShape
         if needsAllocation { allocate() }
 
@@ -164,17 +182,17 @@ public final class Simulation {
             let (commands, encoder) = beginCommands()
             encoder.setComputePipelineState(kernels.seedNoise)
             encoder.setBuffer(work, offset: 0, index: 0)
-            encoder.setBuffer(lattice, offset: 0, index: 3)
+            encoder.setBuffer(plan.lattice, offset: 0, index: 3)
             encoder.setBytes(&uniforms, length: MemoryLayout<SeedUniforms>.stride, index: 4)
             encoder.setBytes(&seedValues, length: seedValues.count * MemoryLayout<Float>.stride, index: 5)
             dispatchSites(encoder, kernels.seedNoise)
             for d in 0..<shape.rank {
-                encodeTransform(encoder, kernels.fftAxis, axis: d, src: work, dst: work, flags: 0, direction: -1, scale: 1)
+                plan.encodePass(encoder, axis: d, src: work, dst: work, aux: aux ?? psi, direction: -1, scale: 1)
             }
-            encoder.setComputePipelineState(kernels.sumSquares)
+            encoder.setComputePipelineState(kernels.fft.sumSquares)
             encoder.setBuffer(work, offset: 0, index: 0)
             encoder.setBuffer(xPartials, offset: 0, index: 1)
-            encoder.setBuffer(lattice, offset: 0, index: 3)
+            encoder.setBuffer(plan.lattice, offset: 0, index: 3)
             dispatchBlocks(encoder)
             encoder.endEncoding()
             commands.commit()
@@ -191,7 +209,7 @@ public final class Simulation {
         encoder.setComputePipelineState(kernels.seedCompose)
         encoder.setBuffer(work, offset: 0, index: 0)
         encoder.setBuffer(psi, offset: 0, index: 1)
-        encoder.setBuffer(lattice, offset: 0, index: 3)
+        encoder.setBuffer(plan.lattice, offset: 0, index: 3)
         encoder.setBytes(&uniforms, length: MemoryLayout<SeedUniforms>.stride, index: 4)
         encoder.setBytes(&seedValues, length: seedValues.count * MemoryLayout<Float>.stride, index: 5)
         dispatchSites(encoder, kernels.seedCompose)
@@ -260,11 +278,7 @@ public final class Simulation {
     /// steps, at most `maxSteps`. Returns nil once collapsed.
     public func makeFrame(duration: Double, maxSteps: Int) -> (commands: MTLCommandBuffer, steps: Int)? {
         guard duration != 0, maxSteps > 0 else { return nil }
-        let stable = stableTimeStep()
-        let needed = (abs(duration) / stable).rounded(.up)
-        let steps = Int(min(max(needed, 1), Double(maxSteps)))
-        // When the cap bites, take full stable steps and cover less time.
-        let dt = needed <= Double(maxSteps) ? duration / Double(steps) : (duration < 0 ? -stable : stable)
+        let (steps, dt) = frameSteps(duration: duration, stable: stableTimeStep(), maxSteps: maxSteps)
         guard let commands = makeFrame(steps: steps, dt: dt) else { return nil }
         return (commands, steps)
     }
@@ -321,7 +335,7 @@ public final class Simulation {
             encoder.setComputePipelineState(kernels.nonlinearPass)
             encoder.setBuffer(psi, offset: 0, index: 0)
             encoder.setBuffer(aux, offset: 0, index: 2)
-            encoder.setBuffer(lattice, offset: 0, index: 3)
+            encoder.setBuffer(plan.lattice, offset: 0, index: 3)
             encoder.setBytes(&last, length: last.count * MemoryLayout<Float>.stride, index: 5)
             dispatchSites(encoder, kernels.nonlinearPass)
         }
@@ -337,7 +351,11 @@ public final class Simulation {
 
     /// Reads the diagnostics a completed frame left behind.
     @discardableResult
-    public func finishFrame(gpuSeconds: Double, rebaseline: Bool = false) -> DiagnosticsSnapshot {
+    public func finishFrame(gpuSeconds: Double) -> DiagnosticsSnapshot {
+        finishFrame(gpuSeconds: gpuSeconds, rebaseline: false)
+    }
+
+    private func finishFrame(gpuSeconds: Double, rebaseline: Bool) -> DiagnosticsSnapshot {
         let partials = xPartials.contents().bindMemory(to: SIMD4<Float>.self, capacity: blockCount)
         var massSum = 0.0
         var potentialSum = 0.0
@@ -405,7 +423,7 @@ public final class Simulation {
         let (commands, encoder) = beginCommands()
         encoder.setComputePipelineState(kernels.poke)
         encoder.setBuffer(psi, offset: 0, index: 0)
-        encoder.setBuffer(lattice, offset: 0, index: 3)
+        encoder.setBuffer(plan.lattice, offset: 0, index: 3)
         encoder.setBytes(&uniforms, length: MemoryLayout<PokeUniforms>.stride, index: 4)
         dispatchSites(encoder, kernels.poke)
         isCollapsed = false
@@ -416,6 +434,20 @@ public final class Simulation {
         commands.waitUntilCompleted()
         // The pulse adds energy from outside, so conservation restarts here.
         return finishFrame(gpuSeconds: commands.gpuEndTime - commands.gpuStartTime, rebaseline: true)
+    }
+
+    // MARK: - Solver
+
+    public var stableStep: Double { stableTimeStep() }
+
+    @discardableResult
+    public func configure(_ configuration: Configuration) throws -> DiagnosticsSnapshot {
+        try configure(model: configuration.model, parameters: configuration.parameters, shape: configuration.shape, seed: configuration.seed)
+    }
+
+    @discardableResult
+    public func disturb(_ pulse: Pulse) -> DiagnosticsSnapshot {
+        poke(center: pulse.center, amplitude: pulse.amplitude, width: pulse.width, phaseKick: pulse.phaseKick)
     }
 
     /// Copies the field out of GPU memory. Call only when no frame is in flight.
@@ -431,10 +463,7 @@ public final class Simulation {
         return (commands, commands.makeComputeCommandEncoder()!)
     }
 
-    private func padded(_ values: [Float]) -> [Float] {
-        precondition(values.count <= Self.coefficientCount, "A model may use at most \(Self.coefficientCount) coefficients")
-        return values + [Float](repeating: 0, count: Self.coefficientCount - values.count)
-    }
+    private func padded(_ values: [Float]) -> [Float] { FFTPlan.padded(values) }
 
     private func dispatchSites(_ encoder: MTLComputeCommandEncoder, _ pipeline: MTLComputePipelineState) {
         let width = min(256, pipeline.maxTotalThreadsPerThreadgroup)
@@ -447,92 +476,18 @@ public final class Simulation {
                                      threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
     }
 
-    /// One FFT pass along `axis`. Every threadgroup transforms as many fibers
-    /// as fit the target thread count, each in its own slice of threadgroup memory.
-    private func encodeTransform(_ encoder: MTLComputeCommandEncoder, _ pipeline: MTLComputePipelineState, axis: Int,
-                                 src: MTLBuffer, dst: MTLBuffer, flags: UInt32, direction: Float, scale: Float,
-                                 load: [Float]? = nil, store: [Float]? = nil, kSpace: [Float]? = nil) {
-        let logM = shape.log2Extents[axis]
-        let log2FiberCount = shape.log2Extents.reduce(0, +) - logM
-        let log2Fibers = min(max(0, Self.log2GroupThreads + 1 - logM), log2FiberCount)
-        var pass = PassUniforms(
-            axisShift: UInt32(shape.shifts[axis]),
-            log2Length: UInt32(logM),
-            log2Fibers: UInt32(log2Fibers),
-            twiddleShift: UInt32(GPUContext.twiddleLog2 - logM),
-            flags: flags,
-            direction: direction,
-            scale: scale
-        )
-        var zero = [Float](repeating: 0, count: Self.coefficientCount)
-        let bytes = Self.coefficientCount * MemoryLayout<Float>.stride
-        func bind(_ values: [Float]?, _ index: Int) {
-            if var values { encoder.setBytes(&values, length: bytes, index: index) } else { encoder.setBytes(&zero, length: bytes, index: index) }
-        }
-
-        encoder.setComputePipelineState(pipeline)
-        encoder.setBuffer(src, offset: 0, index: 0)
-        encoder.setBuffer(dst, offset: 0, index: 1)
-        encoder.setBuffer(aux ?? psi, offset: 0, index: 2)
-        encoder.setBuffer(lattice, offset: 0, index: 3)
-        encoder.setBytes(&pass, length: MemoryLayout<PassUniforms>.stride, index: 4)
-        bind(load, 5)
-        bind(store, 6)
-        encoder.setBuffer(context.twiddles, offset: 0, index: 7)
-        if pipeline === kernels.fftFused { bind(kSpace, 8) }
-        dispatchFibers(encoder, logM: logM, log2Fibers: log2Fibers, log2FiberCount: log2FiberCount)
-    }
-
-    private func dispatchFibers(_ encoder: MTLComputeCommandEncoder, logM: Int, log2Fibers: Int, log2FiberCount: Int) {
-        let fibersPerGroup = 1 << log2Fibers
-        encoder.setThreadgroupMemoryLength(fibersPerGroup * (1 << logM) * MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        encoder.dispatchThreadgroups(MTLSize(width: 1 << (log2FiberCount - log2Fibers), height: 1, depth: 1),
-                                     threadsPerThreadgroup: MTLSize(width: fibersPerGroup << (logM - 1), height: 1, depth: 1))
-    }
-
-    private func inverseScale(_ axis: Int) -> Float { 1 / Float(shape.extents[axis]) }
-
     /// ψ ← N_after · L · N_before ψ, where L is diagonal in k and the N are
     /// diagonal in x.
     private func encodeLinearStage(_ encoder: MTLComputeCommandEncoder, before: [Float], linear: [Float], after: [Float]?) {
-        let last = shape.rank - 1
-        let storeFlag = after == nil ? 0 : PassFlag.storeNonlinear
-        if last == 0 {
-            encodeTransform(encoder, kernels.fftFused, axis: 0, src: psi, dst: psi,
-                            flags: PassFlag.loadNonlinear | PassFlag.linear | storeFlag, direction: 1, scale: inverseScale(0),
-                            load: before, store: after, kSpace: linear)
-            return
-        }
-        encodeTransform(encoder, kernels.fftAxis, axis: 0, src: psi, dst: psi, flags: PassFlag.loadNonlinear, direction: 1, scale: 1, load: before)
-        for d in 1..<last where last > 1 {
-            encodeTransform(encoder, kernels.fftAxis, axis: d, src: psi, dst: psi, flags: 0, direction: 1, scale: 1)
-        }
-        encodeTransform(encoder, kernels.fftFused, axis: last, src: psi, dst: psi, flags: PassFlag.linear, direction: 1,
-                        scale: inverseScale(last), kSpace: linear)
-        for d in stride(from: last - 1, to: 0, by: -1) {
-            encodeTransform(encoder, kernels.fftAxis, axis: d, src: psi, dst: psi, flags: 0, direction: -1, scale: inverseScale(d))
-        }
-        encodeTransform(encoder, kernels.fftAxis, axis: 0, src: psi, dst: psi, flags: storeFlag, direction: -1, scale: inverseScale(0), store: after)
+        plan.encodeRoundTrip(encoder, src: psi, dst: psi, aux: aux ?? psi,
+                             loadFlags: PassFlag.loadNonlinear, kFlags: PassFlag.linear, storeFlags: after == nil ? 0 : PassFlag.storeNonlinear,
+                             load: before, kSpace: linear, store: after)
     }
 
     /// aux ← filter ⊛ source(|ψ|²), e.g. the Poisson solve.
     private func encodeAuxSolve(_ encoder: MTLComputeCommandEncoder, _ c: [Float]) {
         guard let aux else { return }
-        let last = shape.rank - 1
-        if last == 0 {
-            encodeTransform(encoder, kernels.fftFused, axis: 0, src: psi, dst: aux,
-                            flags: PassFlag.loadAuxSource | PassFlag.auxFilter, direction: 1, scale: inverseScale(0), load: c, kSpace: c)
-            return
-        }
-        encodeTransform(encoder, kernels.fftAxis, axis: 0, src: psi, dst: aux, flags: PassFlag.loadAuxSource, direction: 1, scale: 1, load: c)
-        for d in 1..<last where last > 1 {
-            encodeTransform(encoder, kernels.fftAxis, axis: d, src: aux, dst: aux, flags: 0, direction: 1, scale: 1)
-        }
-        encodeTransform(encoder, kernels.fftFused, axis: last, src: aux, dst: aux, flags: PassFlag.auxFilter, direction: 1,
-                        scale: inverseScale(last), kSpace: c)
-        for d in stride(from: last - 1, through: 0, by: -1) {
-            encodeTransform(encoder, kernels.fftAxis, axis: d, src: aux, dst: aux, flags: 0, direction: -1, scale: inverseScale(d))
-        }
+        plan.encodeRoundTrip(encoder, src: psi, dst: aux, aux: aux, loadFlags: PassFlag.loadAuxSource, kFlags: PassFlag.auxFilter, load: c, kSpace: c)
     }
 
     /// Mass, energies, peak and radial spectrum. One x-space reduction and one
@@ -557,7 +512,7 @@ public final class Simulation {
         encoder.setBuffer(psi, offset: 0, index: 0)
         encoder.setBuffer(xPartials, offset: 0, index: 1)
         encoder.setBuffer(aux ?? psi, offset: 0, index: 2)
-        encoder.setBuffer(lattice, offset: 0, index: 3)
+        encoder.setBuffer(plan.lattice, offset: 0, index: 3)
         encoder.setBytes(&rates, length: rateBytes, index: 5)
         encoder.setBytes(&diag, length: MemoryLayout<DiagUniforms>.stride, index: 8)
         encoder.setBuffer(potentialDensity, offset: 0, index: 9)
@@ -565,31 +520,24 @@ public final class Simulation {
 
         var source: MTLBuffer = psi
         if last > 0 {
-            encodeTransform(encoder, kernels.fftAxis, axis: 0, src: psi, dst: work, flags: 0, direction: 1, scale: 1)
+            plan.encodePass(encoder, axis: 0, src: psi, dst: work, aux: aux ?? psi, direction: 1, scale: 1)
             for d in 1..<last where last > 1 {
-                encodeTransform(encoder, kernels.fftAxis, axis: d, src: work, dst: work, flags: 0, direction: 1, scale: 1)
+                plan.encodePass(encoder, axis: d, src: work, dst: work, aux: aux ?? psi, direction: 1, scale: 1)
             }
             source = work
         }
 
-        let logM = shape.log2Extents[last]
-        let log2FiberCount = shape.log2Extents.reduce(0, +) - logM
-        let log2Fibers = min(max(0, Self.log2GroupThreads + 1 - logM), log2FiberCount)
-        var pass = PassUniforms(axisShift: UInt32(shape.shifts[last]), log2Length: UInt32(logM), log2Fibers: UInt32(log2Fibers),
-                                twiddleShift: UInt32(GPUContext.twiddleLog2 - logM), flags: 0, direction: 1, scale: inverseScale(last))
         encoder.setComputePipelineState(kernels.diagK)
         encoder.setBuffer(source, offset: 0, index: 0)
         encoder.setBuffer(kRows, offset: 0, index: 1)
-        encoder.setBuffer(lattice, offset: 0, index: 3)
-        encoder.setBytes(&pass, length: MemoryLayout<PassUniforms>.stride, index: 4)
+        plan.bindPass(encoder, axis: last, flags: 0, direction: 1, scale: plan.inverseScale(last))
         encoder.setBytes(&rates, length: rateBytes, index: 5)
-        encoder.setBuffer(context.twiddles, offset: 0, index: 7)
         encoder.setBytes(&diag, length: MemoryLayout<DiagUniforms>.stride, index: 8)
         encoder.setBuffer(gradientDensity, offset: 0, index: 9)
-        dispatchFibers(encoder, logM: logM, log2Fibers: log2Fibers, log2FiberCount: log2FiberCount)
+        plan.dispatchFibers(encoder, axis: last)
 
-        var dims = SIMD4<UInt32>(UInt32(1 << log2FiberCount), UInt32(Self.kColumns), UInt32(Self.rowsPerChunk), 0)
-        encoder.setComputePipelineState(kernels.reduceRows)
+        var dims = SIMD4<UInt32>(UInt32(1 << plan.fiberLayout(axis: last).log2FiberCount), UInt32(Self.kColumns), UInt32(Self.rowsPerChunk), 0)
+        encoder.setComputePipelineState(kernels.fft.reduceRows)
         encoder.setBuffer(kRows, offset: 0, index: 0)
         encoder.setBuffer(kChunks, offset: 0, index: 1)
         encoder.setBytes(&dims, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 2)

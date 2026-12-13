@@ -15,24 +15,29 @@ public enum WaveLabError: Error, LocalizedError {
     }
 }
 
-/// The compute pipelines for one model.
+/// The compute pipelines of the FFT core, as compiled into one client's library.
+struct FFTKernels {
+    let axis: MTLComputePipelineState
+    let fused: MTLComputePipelineState
+    let reduceRows: MTLComputePipelineState
+    let sumSquares: MTLComputePipelineState
+}
+
+/// The compute pipelines for one wave model.
 struct KernelSet {
-    let fftAxis: MTLComputePipelineState
-    let fftFused: MTLComputePipelineState
+    let fft: FFTKernels
     let nonlinearPass: MTLComputePipelineState
     let diagX: MTLComputePipelineState
     let diagK: MTLComputePipelineState
-    let reduceRows: MTLComputePipelineState
     let seedNoise: MTLComputePipelineState
-    let sumSquares: MTLComputePipelineState
     let seedCompose: MTLComputePipelineState
     let poke: MTLComputePipelineState
 }
 
-/// Device, command queue, FFT twiddle table and the per-model kernel cache.
-/// One context is shared by every simulation and by the renderer: command
-/// buffers committed to its queue run in commit order, which is what keeps a
-/// frame drawn between two simulation frames consistent.
+/// Device, command queue, FFT twiddle table and the cache of compiled kernel
+/// libraries. One context is shared by every simulation and by the renderer:
+/// command buffers committed to its queue run in commit order, which is what
+/// keeps a frame drawn between two simulation frames consistent.
 public final class GPUContext: @unchecked Sendable {
     public let device: MTLDevice
     public let queue: MTLCommandQueue
@@ -41,21 +46,17 @@ public final class GPUContext: @unchecked Sendable {
     /// stored as the shear pair (tan(r / 2), sin r) of what is left of its
     /// angle after the nearest whole number of quarter turns.
     let twiddles: MTLBuffer
-    static let twiddleLog2 = 11   // WL_TWIDDLE_LOG2 in Kernels.metal
+    static let twiddleLog2 = 11   // WL_TWIDDLE_LOG2 in FFTCore.metal
 
-    private let template: String
     private let lock = NSLock()
-    private var cache: [String: KernelSet] = [:]
+    private var sources: [String: String] = [:]
+    private var libraries: [String: MTLLibrary] = [:]
+    private var waveKernels: [String: KernelSet] = [:]
 
     public init(device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
         guard let device, let queue = device.makeCommandQueue() else { throw WaveLabError.noMetalDevice }
         self.device = device
         self.queue = queue
-
-        guard let url = Bundle.module.url(forResource: "Kernels", withExtension: "metal") else {
-            throw WaveLabError.missingResource("Kernels.metal")
-        }
-        self.template = try String(contentsOf: url, encoding: .utf8)
 
         precondition(1 << Self.twiddleLog2 == LatticeShape.maxAxisExtent)
         let period = 1 << Self.twiddleLog2
@@ -68,32 +69,63 @@ public final class GPUContext: @unchecked Sendable {
         self.twiddles = device.makeBuffer(bytes: table, length: table.count * MemoryLayout<SIMD2<Float>>.stride, options: .storageModeShared)!
     }
 
-    /// Compiles the kernel template with the model's Metal source, once.
+    /// The text of a kernel file in the bundle, e.g. "WaveKernels" or "Water/Ocean".
+    func source(named name: String) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = sources[name] { return cached }
+        let path = "Kernels/\(name)" as NSString
+        guard let url = Bundle.module.url(forResource: path.lastPathComponent, withExtension: "metal", subdirectory: path.deletingLastPathComponent) else {
+            throw WaveLabError.missingResource("\(name).metal")
+        }
+        let text = try String(contentsOf: url, encoding: .utf8)
+        sources[name] = text
+        return text
+    }
+
+    /// Compiles the FFT core with a client's source appended, once per source.
+    func library(client: String) throws -> MTLLibrary {
+        let core = try source(named: "FFTCore")
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = libraries[client] { return cached }
+        let library = try device.makeLibrary(source: core + "\n" + client, options: nil)
+        libraries[client] = library
+        return library
+    }
+
+    func pipeline(_ name: String, in library: MTLLibrary) throws -> MTLComputePipelineState {
+        guard let function = library.makeFunction(name: name) else { throw WaveLabError.missingKernel(name) }
+        return try device.makeComputePipelineState(function: function)
+    }
+
+    func fftKernels(in library: MTLLibrary) throws -> FFTKernels {
+        FFTKernels(axis: try pipeline("wl_fft_axis", in: library), fused: try pipeline("wl_fft_fused", in: library),
+                   reduceRows: try pipeline("wl_reduce_rows", in: library), sumSquares: try pipeline("wl_sum_squares", in: library))
+    }
+
+    /// Compiles the wave kernels with the model's Metal source, once.
     func kernels(for model: any WaveModel) throws -> KernelSet {
         let source = model.metalSource
         lock.lock()
-        defer { lock.unlock() }
-        if let cached = cache[source] { return cached }
+        let cached = waveKernels[source]
+        lock.unlock()
+        if let cached { return cached }
 
-        let full = template.replacingOccurrences(of: "// WAVELAB_MODEL_SOURCE", with: source)
-        let library = try device.makeLibrary(source: full, options: nil)
-        func pipeline(_ name: String) throws -> MTLComputePipelineState {
-            guard let function = library.makeFunction(name: name) else { throw WaveLabError.missingKernel(name) }
-            return try device.makeComputePipelineState(function: function)
-        }
+        let template = try self.source(named: "WaveKernels")
+        let library = try self.library(client: template.replacingOccurrences(of: "// WAVELAB_MODEL_SOURCE", with: source))
         let set = KernelSet(
-            fftAxis: try pipeline("wl_fft_axis"),
-            fftFused: try pipeline("wl_fft_fused"),
-            nonlinearPass: try pipeline("wl_nonlinear_pass"),
-            diagX: try pipeline("wl_diag_xspace"),
-            diagK: try pipeline("wl_diag_kspace"),
-            reduceRows: try pipeline("wl_reduce_rows"),
-            seedNoise: try pipeline("wl_seed_noise"),
-            sumSquares: try pipeline("wl_sum_squares"),
-            seedCompose: try pipeline("wl_seed_compose"),
-            poke: try pipeline("wl_poke")
+            fft: try fftKernels(in: library),
+            nonlinearPass: try pipeline("wl_nonlinear_pass", in: library),
+            diagX: try pipeline("wl_diag_xspace", in: library),
+            diagK: try pipeline("wl_diag_kspace", in: library),
+            seedNoise: try pipeline("wl_seed_noise", in: library),
+            seedCompose: try pipeline("wl_seed_compose", in: library),
+            poke: try pipeline("wl_poke", in: library)
         )
-        cache[source] = set
+        lock.lock()
+        waveKernels[source] = set
+        lock.unlock()
         return set
     }
 }

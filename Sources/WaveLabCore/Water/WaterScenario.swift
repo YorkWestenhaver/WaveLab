@@ -1,0 +1,63 @@
+import Foundation
+
+/// A starting setup defined once and shared by every method that supports it:
+/// where the water starts and what drives it. Two panes running the same
+/// scenario in different methods show the same problem solved two ways.
+///
+/// A method lists the scenarios it supports as its presets, built with
+/// `preset(_:summary:)`, so a preset's id names the scenario.
+public enum WaterScenario: UInt32, CaseIterable, Sendable {
+    case randomSea = 0
+    case swell
+    case drop
+    case waveGroup
+    case damBreak
+    case beach
+    case cylinder
+
+    public init?(id: String) {
+        guard let match = Self.allCases.first(where: { $0.id == id }) else { return nil }
+        self = match
+    }
+
+    public var id: String {
+        switch self {
+        case .randomSea: return "random_sea"
+        case .swell: return "swell"
+        case .drop: return "drop"
+        case .waveGroup: return "wave_group"
+        case .damBreak: return "dam_break"
+        case .beach: return "beach"
+        case .cylinder: return "cylinder"
+        }
+    }
+
+    public var name: String {
+        switch self {
+        case .randomSea: return "Wind Sea"
+        case .swell: return "Swell"
+        case .drop: return "Drop in a Pond"
+        case .waveGroup: return "Wave Group"
+        case .damBreak: return "Dam Break"
+        case .beach: return "Waves onto a Beach"
+        case .cylinder: return "Flow past a Cylinder"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .randomSea: return "A sea raised by steady wind: many wavelengths and directions at once, with random phases."
+        case .swell: return "Long, regular waves that have left the storm that made them, all travelling nearly the same way."
+        case .drop: return "Still water with one raised bump, released from rest. Rings spread out, long waves first."
+        case .waveGroup: return "A short train of waves. The crests run through the group at twice its speed."
+        case .damBreak: return "A column of water held behind a wall, released at once onto a dry or shallow floor."
+        case .beach: return "A wave train running up a sloping bed until it steepens."
+        case .cylinder: return "A steady stream meeting a round obstacle and shedding vortices behind it."
+        }
+    }
+
+    /// This scenario as one of a method's presets.
+    public func preset(_ values: [String: Double] = [:], summary: String? = nil) -> ModelPreset {
+        ModelPreset(id: id, name: name, summary: summary ?? self.summary, values: values, seed: rawValue)
+    }
+}
