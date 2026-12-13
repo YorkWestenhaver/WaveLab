@@ -1,11 +1,7 @@
-// The FFT ocean as a client of the FFT core.
+// The FFT ocean as a client of the FFT core, appended after OceanSpectrum.metal,
+// which defines the state A(k) and its starting values.
 //
-// The state is the complex amplitude A(k) of every wave on the lattice, kept
-// in k-space in the transform's bit-reversed layout. The surface is
-//
-//     zeta(x, t) = sum over k of A(k) exp(i k.x),    eta = Re zeta,
-//
-// and linear theory turns each amplitude at its own frequency, so a step of
+// Linear theory turns each amplitude at its own frequency, so a step of
 // any length is one exact phase rotation per site and no transform. Drawing
 // costs two inverse transforms: one for zeta, one for the horizontal
 // displacement of the surface, whose two real components ride in one complex
@@ -16,103 +12,10 @@ static inline float2 wl_on_load(float2 v, uint flat, device const float2* aux, c
 static inline float2 wl_on_kspace(float2 v, uint flat, constant WLLattice& L, uint flags, constant float* c) { return v; }
 static inline float2 wl_on_store(float2 v, uint flat, device const float2* aux, constant WLLattice& L, uint flags, constant float* c) { return v; }
 
-#define OCEAN_BINS 48u
 #define OCEAN_COLUMNS (OCEAN_BINS + 1u)
 
-// Matches OceanUniforms in LinearOceanSolver.swift.
-struct OceanParams {
-    float gravity;
-    float depth;
-    float chop;         // scale of the horizontal displacement
-    float phaseTime;    // seconds to advance by
-    float2 windDirection;
-    float windSpeed;
-    float spread;       // exponent s of cos^2s((theta - theta_wind) / 2)
-    float gamma;        // peak enhancement, 1 for Pierson-Moskowitz
-    float spreadNorm;   // makes the spreading function integrate to one
-    uint seed;
-    float invBinWidth;
-    float4 packet;      // centre x, centre y, width, height
-    float2 carrier;     // wavevector the packet rides on, zero for a bump at rest
-    float2 pad;
-};
-
-static inline float ocean_omega(float k, constant OceanParams& P) {
-    return sqrt(P.gravity * k * tanh(min(k * P.depth, 20.0f)));
-}
-
-// Root of the expected |A(k)|^2 / 2 of a wind sea: a JONSWAP frequency
-// spectrum with cos^2s spreading, written per lattice mode.
-static inline float ocean_wind_envelope(float2 k, constant WLLattice& L, constant OceanParams& P) {
-    const float kk = length(k);
-    const float omega = sqrt(P.gravity * kk);
-    const float peak = 0.855f * P.gravity / P.windSpeed;
-    const float sigma = (omega <= peak) ? 0.07f : 0.09f;
-    const float offset = (omega - peak) / (sigma * peak);
-    const float ratio = peak / omega;
-    const float frequencySpectrum = 0.0081f * P.gravity * P.gravity / (omega * omega * omega * omega * omega)
-        * exp(-1.25f * ratio * ratio * ratio * ratio) * pow(P.gamma, exp(-0.5f * offset * offset));
-    const float cosHalf = sqrt(max(0.0f, 0.5f * (1.0f + dot(k, P.windDirection) / kk)));
-    const float spreading = P.spreadNorm * pow(cosHalf, 2.0f * P.spread);
-    // S(omega) d omega = S_k dk, spread over direction and divided by k for the area element.
-    const float density = frequencySpectrum * (P.gravity / (2.0f * omega)) * spreading / kk;
-    const float2 dk = 2.0f * M_PI_F / L.length.xy;
-    return sqrt(density * dk.x * dk.y);
-}
-
-// Amplitude at k of a Gaussian packet of the given height and width centred
-// on packet.xy. With a zero carrier it is a bump released from rest.
-static inline float2 ocean_packet(float2 k, constant WLLattice& L, constant OceanParams& P) {
-    const float width = P.packet.z;
-    const float2 offset = k - P.carrier;
-    const float size = P.packet.w * (2.0f * M_PI_F * width * width / (L.length.x * L.length.y)) * exp(-0.5f * dot(offset, offset) * width * width);
-    // Site n sits at x = (n / N - 1/2) L, so the transform's origin is the box corner.
-    const float phase = -dot(k, P.packet.xy + 0.5f * L.length.xy);
-    float c;
-    const float s = sincos(phase, c);
-    return size * float2(c, s);
-}
-
 // ---------------------------------------------------------------------------
-// 1. Initial amplitudes: a random wind sea.
-// ---------------------------------------------------------------------------
-kernel void ocean_seed_wind(
-    device float2* amplitude [[buffer(0)]],
-    constant WLLattice& L [[buffer(3)]],
-    constant OceanParams& P [[buffer(4)]],
-    uint gid [[thread_position_in_grid]]
-) {
-    if (gid >= L.total) return;
-    const float2 k = wl_kvec_spectral(gid, L).xy;
-    float2 a = float2(0.0f);
-    if (dot(k, k) > 0.0f) {
-        const uint h1 = wl_pcg(gid ^ (P.seed * 0x9E3779B9u));
-        const uint h2 = wl_pcg(h1 + 0x85EBCA6Bu);
-        const float u1 = (float(h1 >> 8) + 0.5f) * (1.0f / 16777216.0f);
-        const float u2 = float(h2 >> 8) * (1.0f / 16777216.0f);
-        const float radius = ocean_wind_envelope(k, L, P) * sqrt(-2.0f * log(u1));
-        float c;
-        const float s = sincos(2.0f * M_PI_F * u2, c);
-        a = radius * float2(c, s);
-    }
-    amplitude[gid] = a;
-}
-
-// ---------------------------------------------------------------------------
-// 2. Add a packet, to still water or to a running sea.
-// ---------------------------------------------------------------------------
-kernel void ocean_add_packet(
-    device float2* amplitude [[buffer(0)]],
-    constant WLLattice& L [[buffer(3)]],
-    constant OceanParams& P [[buffer(4)]],
-    uint gid [[thread_position_in_grid]]
-) {
-    if (gid >= L.total) return;
-    amplitude[gid] += ocean_packet(wl_kvec_spectral(gid, L).xy, L, P);
-}
-
-// ---------------------------------------------------------------------------
-// 3. Advance: every amplitude turns by omega(k) t. Exact for any t.
+// 1. Advance: every amplitude turns by omega(k) t. Exact for any t.
 // ---------------------------------------------------------------------------
 kernel void ocean_advance(
     device float2* amplitude [[buffer(0)]],
@@ -126,7 +29,7 @@ kernel void ocean_advance(
 }
 
 // ---------------------------------------------------------------------------
-// 4. Spectrum of the horizontal displacement. A particle at the surface moves
+// 2. Spectrum of the horizontal displacement. A particle at the surface moves
 //    in a circle, so its sideways shift is D = F^-1(i k/|k| eta_k), with eta_k
 //    the spectrum of the real height. D is real, and Dx + i Dy is written as
 //    one complex spectrum.
@@ -152,7 +55,7 @@ kernel void ocean_displacement_spectrum(
 }
 
 // ---------------------------------------------------------------------------
-// 5. The picture and the x-space sums. Each site becomes (height, shift x,
+// 3. The picture and the x-space sums. Each site becomes (height, shift x,
 //    shift y, foam); foam appears where the shifted surface folds over, which
 //    is where the Jacobian of the shift falls towards zero. Per 256-site
 //    block: (sum of height squared, highest crest, deepest trough, foam).
@@ -211,7 +114,7 @@ kernel void ocean_pack(
 }
 
 // ---------------------------------------------------------------------------
-// 6. The k-space sums, one row of the lattice per thread: total |A|^2, then
+// 4. The k-space sums, one row of the lattice per thread: total |A|^2, then
 //    |A|^2 in equal-width shells of |k|. `wl_reduce_rows` sums the rows.
 // ---------------------------------------------------------------------------
 kernel void ocean_spectrum_rows(

@@ -84,7 +84,7 @@ public struct LinearOceanMethod: WaterMethod {
                 latex: #"\omega^2 = g\,k\,\tanh(kh)"#,
                 name: "Water-wave dispersion",
                 role: "Long waves travel faster",
-                explanation: #"In deep water $\omega=\sqrt{gk}$: phase speed $\sqrt{g/k}$ and group speed half of that. Once $kh\lesssim 1$ the bed is felt and every long wave moves at $\sqrt{gh}$."#,
+                explanation: #"In deep water $\omega=\sqrt{gk}$: phase speed $\sqrt{g/k}$ and group speed half of that. Once $kh$ falls below about 1 the bed is felt and every long wave moves at $\sqrt{gh}$."#,
                 analogy: #"Lower the depth and watch the rings of a drop stop spreading apart."#,
                 highlight: .dispersionSpectrum
             ),

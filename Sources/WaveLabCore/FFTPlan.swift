@@ -91,18 +91,20 @@ struct FFTPlan {
     }
 
     /// One pass along `axis`: a plain transform, or with `fused` the forward
-    /// transform, the k-space hook and the inverse in one.
-    func encodePass(_ encoder: MTLComputeCommandEncoder, axis: Int, fused: Bool = false, src: MTLBuffer, dst: MTLBuffer, aux: MTLBuffer? = nil,
-                    flags: UInt32 = 0, direction: Float, scale: Float, load: [Float]? = nil, store: [Float]? = nil, kSpace: [Float]? = nil) {
+    /// transform, the k-space hook and the inverse in one. The offsets, in
+    /// bytes, let several fields share one buffer, which a hook then reaches
+    /// whole through `aux`.
+    func encodePass(_ encoder: MTLComputeCommandEncoder, axis: Int, fused: Bool = false, src: MTLBuffer, srcOffset: Int = 0, dst: MTLBuffer, dstOffset: Int = 0,
+                    aux: MTLBuffer? = nil, flags: UInt32 = 0, direction: Float, scale: Float, load: [Float]? = nil, store: [Float]? = nil, kSpace: [Float]? = nil) {
         var zero = [Float](repeating: 0, count: Self.coefficientCount)
         let bytes = Self.coefficientCount * MemoryLayout<Float>.stride
         func bind(_ values: [Float]?, _ index: Int) {
             if var values { encoder.setBytes(&values, length: bytes, index: index) } else { encoder.setBytes(&zero, length: bytes, index: index) }
         }
         encoder.setComputePipelineState(fused ? kernels.fused : kernels.axis)
-        encoder.setBuffer(src, offset: 0, index: 0)
-        encoder.setBuffer(dst, offset: 0, index: 1)
-        encoder.setBuffer(aux ?? src, offset: 0, index: 2)
+        encoder.setBuffer(src, offset: srcOffset, index: 0)
+        encoder.setBuffer(dst, offset: dstOffset, index: 1)
+        encoder.setBuffer(aux ?? src, offset: aux == nil ? srcOffset : 0, index: 2)
         bindPass(encoder, axis: axis, flags: flags, direction: direction, scale: scale)
         bind(load, 5)
         bind(store, 6)
