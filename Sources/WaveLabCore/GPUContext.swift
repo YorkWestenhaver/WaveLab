@@ -94,6 +94,17 @@ public final class GPUContext: @unchecked Sendable {
         return library
     }
 
+    /// Compiles a kernel file that stands alone, without the FFT core, once.
+    func library(standalone name: String) throws -> MTLLibrary {
+        let text = try source(named: name)
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = libraries[text] { return cached }
+        let library = try device.makeLibrary(source: text, options: nil)
+        libraries[text] = library
+        return library
+    }
+
     func pipeline(_ name: String, in library: MTLLibrary) throws -> MTLComputePipelineState {
         guard let function = library.makeFunction(name: name) else { throw WaveLabError.missingKernel(name) }
         return try device.makeComputePipelineState(function: function)
