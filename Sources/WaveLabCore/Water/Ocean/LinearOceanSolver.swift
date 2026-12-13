@@ -88,7 +88,7 @@ final class LinearOceanSolver: WaterSolver {
         case .randomSea, .swell:
             spectrumMaxK = min(nyquist, 8 * LinearOceanMethod.peakWavenumber(wind: parameters["wind"]))
             encodeSites(encoder, seedWind, uniforms())
-        case .drop, .waveGroup, .damBreak, .beach, .cylinder:
+        default:
             memset(amplitude.contents(), 0, amplitude.length)
             var u = uniforms()
             if scenario == .waveGroup {

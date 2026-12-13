@@ -49,6 +49,34 @@ public struct WaterReadout: Hashable, Sendable {
     public var text: String { String(format: format, value) }
 }
 
+/// Curves across the box, such as the surface along the centreline beside an
+/// exact solution. The second instrument panel draws them for a method that
+/// reports no spectrum.
+public struct WaterProfile: Sendable {
+    public struct Curve: Sendable {
+        public let latex: String
+        /// Equally spaced across the box. Every curve of a profile has the same count.
+        public let values: [Float]
+        /// Picks the colour: `.total` for what is measured, `.other` for a reference.
+        public let role: DiagnosticSeries.Role
+
+        public init(latex: String, values: [Float], role: DiagnosticSeries.Role = .total) {
+            self.latex = latex
+            self.values = values
+            self.role = role
+        }
+    }
+
+    /// The panel's heading, in capitals like the others.
+    public let title: String
+    public let curves: [Curve]
+
+    public init(title: String, curves: [Curve]) {
+        self.title = title
+        self.curves = curves
+    }
+}
+
 /// What a solver read back from the GPU after a frame.
 public struct WaterMeasurement: Sendable {
     /// One value per entry of the method's `series`.
@@ -57,14 +85,18 @@ public struct WaterMeasurement: Sendable {
     /// Amplitude per shell of wavenumber, equal-width shells up to `spectrumMaxK`.
     public var spectrum: [Float]
     public var spectrumMaxK: Double
+    /// Shown in place of the spectrum when `spectrum` is empty.
+    public var profile: WaterProfile?
     /// Why the run cannot continue, when it cannot.
     public var failure: String?
 
-    public init(values: [Double], readouts: [WaterReadout] = [], spectrum: [Float] = [], spectrumMaxK: Double = 0, failure: String? = nil) {
+    public init(values: [Double], readouts: [WaterReadout] = [], spectrum: [Float] = [], spectrumMaxK: Double = 0,
+                profile: WaterProfile? = nil, failure: String? = nil) {
         self.values = values
         self.readouts = readouts
         self.spectrum = spectrum
         self.spectrumMaxK = spectrumMaxK
+        self.profile = profile
         self.failure = failure
     }
 }
@@ -138,11 +170,15 @@ public struct WaterDisturbance: Sendable {
     public var radius: Float
     /// Signed size in the method's own measure, about one for a firm tap.
     public var strength: Float
+    /// How fast the pointer was moving across the box, in metres per second
+    /// of wall-clock time. Zero for a tap.
+    public var velocity: SIMD2<Float>
 
-    public init(position: SIMD2<Float>, radius: Float, strength: Float) {
+    public init(position: SIMD2<Float>, radius: Float, strength: Float, velocity: SIMD2<Float> = .zero) {
         self.position = position
         self.radius = radius
         self.strength = strength
+        self.velocity = velocity
     }
 }
 
@@ -165,6 +201,11 @@ public protocol WaterMethod: ModelDescription {
     /// Points per axis offered, smallest first.
     func resolutions(dimension: Int) -> [Int]
     func defaultResolution(dimension: Int) -> Int
+    /// What a resolution is called, for a method whose resolution is not a
+    /// grid side, such as a particle count. Nil for the usual grid label.
+    func resolutionLabel(_ resolution: Int, dimension: Int) -> String?
+    /// One line under the resolution picker. Nil for the cell size.
+    func resolutionNote(_ resolution: Int, dimension: Int, _ p: ParameterValues) -> String?
     func lattice(dimension: Int, resolution: Int, _ p: ParameterValues) -> LatticeShape
     /// Simulated seconds one display frame covers at normal speed.
     func frameTime(_ p: ParameterValues) -> Double
@@ -186,6 +227,8 @@ public extension WaterMethod {
     var conservedSeries: Int? { nil }
     func resolutions(dimension: Int) -> [Int] { LatticeShape.resolutions(dimension: dimension) }
     func defaultResolution(dimension: Int) -> Int { LatticeShape.defaultResolution(dimension: dimension) }
+    func resolutionLabel(_ resolution: Int, dimension: Int) -> String? { nil }
+    func resolutionNote(_ resolution: Int, dimension: Int, _ p: ParameterValues) -> String? { nil }
     func frameTime(_ p: ParameterValues) -> Double { 1.0 / 60.0 }
     func frequency(k: Double, _ p: ParameterValues) -> Double? { nil }
     func spectrumTarget(k: Double, binWidth: Double, _ p: ParameterValues, scenario: WaterScenario) -> Double? { nil }

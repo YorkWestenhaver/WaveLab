@@ -21,16 +21,6 @@ private struct WaterSurfaceUniforms {
     var skirt: Float
 }
 
-/// The drawer for a water session's current view.
-@MainActor
-func makeWaterDrawer(session: WaterSession, app: AppModel, kit: RenderKit) -> (any PaneDrawer)? {
-    guard let view = session.renderState?.picture.view else { return nil }
-    switch view {
-    case .surface: return WaterSurfaceDrawer(session: session, app: app, kit: kit)
-    default: return nil
-    }
-}
-
 /// Draws a `WaterView.surface` picture as a block of sea under a sky.
 @MainActor
 final class WaterSurfaceDrawer: PaneDrawer {

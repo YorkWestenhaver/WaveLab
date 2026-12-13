@@ -54,7 +54,7 @@ private struct WaterPaneOverlay: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 5) {
                     PaneTitle(name: session.scenario.name,
-                              detail: "\(session.method.shortName) · \(gridLabel(resolution: session.resolution, dimension: session.dimension))", focused: focused)
+                              detail: "\(session.method.shortName) · \(session.resolutionLabel)", focused: focused)
                     TierBadge(tier: session.method.tier).padding(.leading, 4)
                 }
 

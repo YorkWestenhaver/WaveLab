@@ -164,7 +164,7 @@ public struct LinearOceanMethod: WaterMethod {
             let k = Self.groupWavenumber(patch: p["patch"])
             return String(format: #"Crests move at $c$ = %.1f m/s, the group at $c_g=\tfrac12 c$ = %.1f m/s"#,
                           (Self.gravity / k).squareRoot(), 0.5 * (Self.gravity / k).squareRoot())
-        case .damBreak, .beach, .cylinder:
+        default:
             return nil
         }
     }

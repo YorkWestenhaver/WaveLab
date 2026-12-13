@@ -3,7 +3,7 @@ import WaveLabCore
 
 /// The two instrument panels under the water stage, for the focused session:
 /// the method's series against time, and the measured spectrum with the
-/// dispersion relation.
+/// dispersion relation, or the method's profile when it reports no spectrum.
 struct WaterCharts: View {
     let app: AppModel
     let session: WaterSession
@@ -11,9 +11,24 @@ struct WaterCharts: View {
     var body: some View {
         HStack(spacing: 10) {
             SeriesPanel(highlight: app.waterToken?.highlight ?? .none, session: session)
-            WaterSpectrumPanel(highlighted: app.waterToken?.highlight == .dispersionSpectrum, session: session)
+            if session.diagnostics.measurement.spectrum.isEmpty, let profile = session.diagnostics.measurement.profile {
+                ProfilePanel(profile: profile)
+            } else {
+                WaterSpectrumPanel(highlighted: app.waterToken?.highlight == .dispersionSpectrum, session: session)
+            }
         }
     }
+}
+
+/// A label format that suits values of this size: energies and heights here
+/// range from a puddle's to a storm's.
+private func scaleFormat(_ peak: Double) -> String {
+    peak >= 10 ? "%+.0f" : (peak >= 0.1 ? "%+.2f" : (peak >= 1e-3 ? "%+.3f" : "%+.0e"))
+}
+
+private func draw(_ lines: [ChartLine], in context: GraphicsContext, size: CGSize) {
+    let peak = lines.flatMap(\.values).map(abs).max() ?? 0
+    context.draw(lines: lines, size: size, minimumSpan: max(peak, 1e-9), labelFormat: scaleFormat(peak))
 }
 
 private func color(_ role: DiagnosticSeries.Role) -> Color {
@@ -54,10 +69,7 @@ private struct SeriesPanel: View {
             }
 
             Canvas { context, size in
-                let lines = self.lines(series)
-                let peak = lines.flatMap(\.values).map(abs).max() ?? 0
-                // Scale to the data: energies here range from a puddle's to a storm's.
-                context.draw(lines: lines, size: size, minimumSpan: max(peak, 1e-9), labelFormat: peak >= 10 ? "%+.0f" : (peak >= 0.1 ? "%+.2f" : (peak >= 1e-3 ? "%+.3f" : "%+.0e")))
+                draw(lines(series), in: context, size: size)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .chartWell()
@@ -75,6 +87,38 @@ private struct SeriesPanel: View {
             let line = ChartLine(values: values, color: color(entry.role), width: width)
             return entry.role == .total ? [ChartLine(values: values, color: color(entry.role), width: width + 3, opacity: 0.18), line] : [line]
         }
+    }
+}
+
+// MARK: - Profile
+
+/// What a method without a spectrum shows: curves across the box.
+private struct ProfilePanel: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let profile: WaterProfile
+
+    var body: some View {
+        let _ = colorScheme
+
+        VStack(alignment: .leading, spacing: 6) {
+            ChartHeader(title: profile.title) { EmptyView() }
+
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                ForEach(Array(profile.curves.enumerated()), id: \.offset) { _, curve in
+                    ChartLegend(latex: curve.latex, color: color(curve.role))
+                }
+                Spacer()
+            }
+
+            Canvas { context, size in
+                draw(profile.curves.map { ChartLine(values: $0.values.map(Double.init), color: color($0.role), width: $0.role == .total ? 2.3 : 1.7) },
+                     in: context, size: size)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .chartWell()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .panel(highlighted: nil)
     }
 }
 

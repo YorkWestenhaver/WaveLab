@@ -69,6 +69,7 @@ final class AppModel {
                                                        dimension: number("dimension"), resolution: page == .simulation ? number("grid") : nil,
                                                        presetID: arguments.string(forKey: "preset")))
             water = Stage(first: try WaterSession(context: context, registry: waterRegistry, methodID: arguments.string(forKey: "method"),
+                                                  dimension: page == .water ? number("dimension") : nil,
                                                   resolution: page == .water ? number("grid") : nil, scenarioID: arguments.string(forKey: "scenario")))
         } catch {
             fatalError("WaveLab needs a Metal GPU: \(error.localizedDescription)")
@@ -144,7 +145,7 @@ final class AppModel {
 
     private func waterSession(like first: WaterSession, methodID: String? = nil, scenarioID: String) -> WaterSession? {
         try? WaterSession(context: context, registry: waterRegistry, methodID: methodID ?? first.method.id,
-                          resolution: methodID == nil ? first.resolution : nil, scenarioID: scenarioID)
+                          dimension: first.dimension, resolution: methodID == nil ? first.resolution : nil, scenarioID: scenarioID)
     }
 
     private func connectWater() {
@@ -166,10 +167,12 @@ final class AppModel {
                 waterToken = water.focused.method.equation.first
             }
         }
-        water.drawer = { [unowned self] session, kit in makeWaterDrawer(session: session, app: self, kit: kit) }
+        water.drawer = { [unowned self] session, kit in session.viewHandler?.makeDrawer(session, self, kit) }
         water.onPoke = { session, x, y, aspect, gesture in
-            guard gesture == .secondary, let point = WaterSurfaceDrawer.boxPoint(session: session, paneX: x, paneY: y, aspect: aspect) else { return }
-            session.disturb(at: point, strength: 1)
+            // Where a drag turns the camera, only a right-click reaches the water.
+            guard let handler = session.viewHandler, gesture == .secondary || !handler.orbitsOnDrag,
+                  let point = handler.boxPoint(session, x, y, aspect) else { return }
+            session.disturb(at: point, strength: gesture == .drag ? 0.5 : 1)
         }
     }
 }

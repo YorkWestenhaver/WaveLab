@@ -52,12 +52,20 @@ struct WaterSidebar: View {
 
     private func gridSection(_ session: WaterSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if session.method.supportedDimensions.count > 1 {
+                SectionHeader("DIMENSION")
+                ChoiceRow(values: session.method.supportedDimensions, selected: session.dimension,
+                          font: .system(size: 12.5, weight: .bold, design: .monospaced), label: { "\($0)D" }) {
+                    session.select(dimension: $0)
+                }
+            }
             SectionHeader("GRID")
             ChoiceRow(values: session.method.resolutions(dimension: session.dimension), selected: session.resolution,
-                      label: { gridLabel(resolution: $0, dimension: session.dimension) }) {
+                      label: { session.method.resolutionLabel($0, dimension: session.dimension) ?? gridLabel(resolution: $0, dimension: session.dimension) }) {
                 session.select(resolution: $0)
             }
-            Text(String(format: "One cell is %.2f m across.", session.shape.dx(axis: 0)))
+            Text(session.method.resolutionNote(session.resolution, dimension: session.dimension, session.parameters)
+                 ?? String(format: "One cell is %.2f m across.", session.shape.dx(axis: 0)))
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.inkMuted)
         }

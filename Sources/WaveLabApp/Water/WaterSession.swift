@@ -38,13 +38,15 @@ final class WaterSession: Identifiable, StageSession {
     @ObservationIgnored private var frameCount = 0
     /// Number of initial states asked for, the first one in `init`.
     @ObservationIgnored private var generation = 1
+    @ObservationIgnored private var lastDisturbance: (position: SIMD2<Float>, time: CFAbsoluteTime)?
 
     private static let historyLimit = 240
 
-    init(context: GPUContext, registry: WaterRegistry, methodID: String? = nil, resolution: Int? = nil, scenarioID: String? = nil) throws {
+    init(context: GPUContext, registry: WaterRegistry, methodID: String? = nil, dimension requested: Int? = nil, resolution: Int? = nil,
+         scenarioID: String? = nil) throws {
         self.registry = registry
         let method = methodID.flatMap(registry.method(id:)) ?? registry.methods[0]
-        let dimension = method.supportedDimensions[0]
+        let dimension = requested.flatMap { method.supportedDimensions.contains($0) ? $0 : nil } ?? method.supportedDimensions[0]
         let preset = scenarioID.flatMap(method.preset(id:)) ?? method.presets[0]
         var parameters = ParameterValues(defaultsOf: method)
         parameters.apply(preset.values)
@@ -61,8 +63,13 @@ final class WaterSession: Identifiable, StageSession {
     var shape: LatticeShape { method.lattice(dimension: dimension, resolution: resolution, parameters) }
     var preset: ModelPreset? { method.preset(id: scenario.id) }
 
-    var viewKey: String { "water.\(method.id).\(dimension)" }
-    var orbitsOnDrag: Bool { true }
+    /// How the current picture is drawn and handled. Nil until the first frame arrives.
+    var viewHandler: WaterViewHandler? { renderState.flatMap { waterViews[$0.picture.view] } }
+    var viewKey: String { "water.\(method.id).\(dimension).\(renderState?.picture.view.key ?? "")" }
+    var orbitsOnDrag: Bool { viewHandler?.orbitsOnDrag ?? true }
+    var resolutionLabel: String {
+        method.resolutionLabel(resolution, dimension: dimension) ?? gridLabel(resolution: resolution, dimension: dimension)
+    }
     var allowsReverse: Bool { method.isReversible }
     var nominalFrameTime: Double { method.frameTime(parameters) }
 
@@ -80,6 +87,13 @@ final class WaterSession: Identifiable, StageSession {
         resolution = next.defaultResolution(dimension: dimension)
         parameters = ParameterValues(defaultsOf: next)
         apply(preset: next.preset(id: scenario.id) ?? next.presets[0])
+    }
+
+    func select(dimension next: Int) {
+        guard method.supportedDimensions.contains(next), next != dimension else { return }
+        dimension = next
+        resolution = method.defaultResolution(dimension: next)
+        reset()
     }
 
     func select(resolution next: Int) {
@@ -124,7 +138,14 @@ final class WaterSession: Identifiable, StageSession {
     /// Drops something into the water at a point of the box, given in
     /// metres from its centre.
     func disturb(at position: SIMD2<Float>, strength: Double) {
-        runner.disturb(WaterDisturbance(position: position, radius: 0.02 * shape.lengths[0], strength: Float(strength)))
+        // Two disturbances in quick succession are a drag: pass on how fast the pointer moved.
+        let now = CFAbsoluteTimeGetCurrent()
+        var velocity = SIMD2<Float>.zero
+        if let last = lastDisturbance, now - last.time < 0.25 {
+            velocity = (position - last.position) / Float(max(now - last.time, 1e-3))
+        }
+        lastDisturbance = (position, now)
+        runner.disturb(WaterDisturbance(position: position, radius: 0.02 * shape.lengths[0], strength: Float(strength), velocity: velocity))
     }
 
     private func receive(_ frame: Runner<WaterSimulation>.Frame) {
