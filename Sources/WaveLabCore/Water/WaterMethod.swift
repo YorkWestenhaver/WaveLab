@@ -276,7 +276,8 @@ public struct WaterRegistry: Sendable {
         self.methods = methods
     }
 
-    public static let standard = WaterRegistry(methods: [LinearOceanMethod(), ShallowWaterMethod(), StableFluidsMethod(), HOSWavesMethod()])
+    public static let standard = WaterRegistry(methods: [LinearOceanMethod(), ShallowWaterMethod(), StableFluidsMethod(), HOSWavesMethod(),
+                                                         ParticleFluidMethod()])
 
     public func method(id: String) -> (any WaterMethod)? { methods.first { $0.id == id } }
 }
