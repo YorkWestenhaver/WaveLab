@@ -30,5 +30,10 @@ let waterViews: [WaterView: WaterViewHandler] = [
                             makeDrawer: { WaterFlowDrawer(session: $0, app: $1, kit: $2) },
                             boxPoint: { WaterFlowDrawer.boxPoint(session: $0, paneX: $1, paneY: $2, aspect: $3) },
                             dataViewLabel: "Colour by vorticity", hasVerticalScale: false,
-                            pointerHint: "drag to stir · click for a puff")
+                            pointerHint: "drag to stir · click for a puff"),
+    .particleSlice: WaterViewHandler(orbitsOnDrag: false,
+                                     makeDrawer: { ParticleSliceDrawer(session: $0, app: $1, kit: $2) },
+                                     boxPoint: { ParticleSliceDrawer.boxPoint(session: $0, paneX: $1, paneY: $2, aspect: $3) },
+                                     dataViewLabel: "Colour by speed", hasVerticalScale: false,
+                                     pointerHint: "drag to push the water · click to burst it")
 ]

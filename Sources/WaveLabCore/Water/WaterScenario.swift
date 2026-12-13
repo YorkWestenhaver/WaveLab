@@ -23,6 +23,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
     case turbulence
     case stokesWave
     case benjaminFeir
+    case slosh
+    case doubleDam
+    case fountain
 
     public init?(id: String) {
         guard let match = Self.allCases.first(where: { $0.id == id }) else { return nil }
@@ -47,6 +50,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .turbulence: return "turbulence"
         case .stokesWave: return "stokes_wave"
         case .benjaminFeir: return "benjamin_feir"
+        case .slosh: return "slosh"
+        case .doubleDam: return "double_dam"
+        case .fountain: return "fountain"
         }
     }
 
@@ -68,6 +74,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .turbulence: return "Decaying Turbulence"
         case .stokesWave: return "Stokes Wave"
         case .benjaminFeir: return "Benjamin–Feir Rogue"
+        case .slosh: return "Sloshing Tank"
+        case .doubleDam: return "Two Dams"
+        case .fountain: return "Fountain"
         }
     }
 
@@ -89,6 +98,9 @@ public enum WaterScenario: UInt32, CaseIterable, Sendable {
         case .turbulence: return "Many small eddies set spinning at random and left alone in a periodic box."
         case .stokesWave: return "A steep regular wave: sharp crests, flat troughs. It keeps its shape and outruns a small wave of the same length."
         case .benjaminFeir: return "A regular wave train with a faint ripple in its height. The ripple feeds on the train and gathers it into a rogue wave. The Akhmediev Breather preset on the Simulation page shows the envelope of the same event."
+        case .slosh: return "Still water with a tilted surface, let go. It runs from wall to wall and breaks against each."
+        case .doubleDam: return "Two columns of unequal height released from opposite walls, meeting in the middle."
+        case .fountain: return "A pump in the floor of a pool drives a jet up through the surface."
         }
     }
 

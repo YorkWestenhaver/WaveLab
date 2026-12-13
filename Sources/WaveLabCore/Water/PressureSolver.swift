@@ -96,7 +96,7 @@ final class PressureSolver {
         precondition(shape.rank == 2, "The pressure solver runs on a rank-2 lattice")
         self.shape = shape
         self.kinds = kinds
-        let library = try context.library(standalone: "Water/Pressure")
+        let library = try context.library(files: ["Water/Pressure"])
         finestLinks = try context.pipeline("pressure_links", in: library)
         coarsen = try context.pipeline("pressure_coarsen", in: library)
         relax = try context.pipeline("pressure_relax", in: library)

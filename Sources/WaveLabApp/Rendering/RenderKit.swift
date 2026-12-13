@@ -91,6 +91,29 @@ final class RenderKit {
         return pipeline
     }
 
+    /// A pipeline for a pass a drawer runs into its own texture before the
+    /// stage's pass: any colour format, no depth buffer, and optionally
+    /// adding to what is there instead of replacing it.
+    func offscreenPipeline(file: String, vertex: String, fragment: String, color: MTLPixelFormat, additive: Bool = false) -> MTLRenderPipelineState? {
+        let key = "\(file)/\(vertex)/\(fragment)/\(color.rawValue)/\(additive)"
+        if let cached = renderPipelines[key] { return cached }
+        guard let library = library(file) else { return nil }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: vertex)
+        descriptor.fragmentFunction = library.makeFunction(name: fragment)
+        descriptor.colorAttachments[0].pixelFormat = color
+        if additive {
+            descriptor.colorAttachments[0].isBlendingEnabled = true
+            descriptor.colorAttachments[0].sourceRGBBlendFactor = .one
+            descriptor.colorAttachments[0].destinationRGBBlendFactor = .one
+            descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
+            descriptor.colorAttachments[0].destinationAlphaBlendFactor = .one
+        }
+        let pipeline = try? device.makeRenderPipelineState(descriptor: descriptor)
+        renderPipelines[key] = pipeline
+        return pipeline
+    }
+
     func computePipeline(file: String, name: String) -> MTLComputePipelineState? {
         let key = "\(file)/\(name)"
         if let cached = computePipelines[key] { return cached }

@@ -130,12 +130,16 @@ public protocol ModelDescription: Sendable {
     var equation: [EquationToken] { get }
     var energy: [EquationToken] { get }
     var spectrum: [EquationToken] { get }
+    /// What the interface calls the `spectrum` terms.
+    var spectrumHeading: String { get }
 
     var parameters: [ParameterDescriptor] { get }
     var presets: [ModelPreset] { get }
 }
 
 public extension ModelDescription {
+    var spectrumHeading: String { "SPECTRUM" }
+
     func preset(id: String) -> ModelPreset? { presets.first { $0.id == id } }
 
     /// Every selectable term, in display order.
